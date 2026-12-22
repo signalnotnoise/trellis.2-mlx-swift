@@ -33,10 +33,11 @@ trellis.2-mlx-swift/
 │   │   ├── ConditioningImage.swift      # Alpha crop, foreground callback and normalized pixels
 │   │   ├── DINOv3Conditioner.swift       # ViT-L/16, 2D RoPE and local checkpoint loading
 │   │   ├── SparseStructureFlowModel.swift # BF16 transformer, 3D RoPE and strict loading
+│   │   ├── SparseStructureDiagnostics.swift # CLI safetensors interchange
 │   │   ├── SparseStructureStage.swift  # Image-to-coordinate pipeline, sampling and decoding
 │   │   └── TRELLIS2Runtime.swift        # Facade: bundle-validating init, generate() M1+ stub
 │   └── TRELLIS2CLI/
-│       └── main.swift                   # --help, --version, --check-bundle <dir>
+│       └── main.swift                   # Help, version, bundle check and sparse stage commands
 ├── Tests/
 │   └── TRELLIS2RuntimeTests/
 │       ├── FixtureLoader.swift          # Loads Fixtures/ via #filePath
@@ -47,6 +48,7 @@ trellis.2-mlx-swift/
 │       ├── ConditioningImageTests.swift # Alpha handling and reduced image-to-coordinate pass
 │       ├── DINOv3ConditionerTests.swift  # Checkpoint layout, rotary phases and features
 │       ├── SparseStructureFlowModelTests.swift # Header match, reduced flow and rotary tests
+│       ├── SparseStructureDiagnosticsTests.swift # Input checks, coordinate and logit export
 │       ├── SparseStructureStageTests.swift # Reduced decoder forward, strict load and pooling
 │       ├── PipelineManifestTests.swift  # Fixture decoding, bundle check, honest stub error
 │       └── Fixtures/
@@ -54,10 +56,11 @@ trellis.2-mlx-swift/
 │           ├── pipeline.json            # Verbatim copy of microsoft/TRELLIS.2-4B pipeline.json
 │           └── normalization.json       # Shape/tex mean+std extracted from pipeline.json
 ├── scripts/
+│   ├── compare_sparse_decoder.py   # Optional CPU PyTorch vs MLX diagnostic
 │   ├── convert_weights.py          # Checkpoint mapping (8), manifest/normalization writing; mixed-precision decoder conversion
 │   └── test_convert_weights.py     # unittest for the mapping, manifest, header reading, conversion
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D12
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D13
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)

@@ -66,3 +66,35 @@ Python (`scripts/test_convert_weights.py`): mapping-table integrity,
 agreement with upstream `pipeline.json`, manifest shape, exact
 normalization extraction, bundle writing, safetensors header reading,
 decoder layout conversion, failed-write preservation and unsupported keys.
+
+## Manual decoder comparison
+
+Run separately from CI using a local original checkpoint, the Xcode-built
+CLI and a Python environment with PyTorch, safetensors and NumPy.
+
+```bash
+python3 scripts/compare_sparse_decoder.py --cli /path/to/TRELLIS2CLI \
+  --source /path/to/ss_dec_conv3d_16l8_fp16.safetensors --seed 42 --scale 2
+```
+
+Pass `--latent latent.safetensors` to use a saved sampler output instead
+of noise. Temporary conversion and output files are removed on exit.
+The CPU reference follows the [TRELLIS decoder](https://github.com/microsoft/TRELLIS/blob/main/trellis/models/sparse_structure_vae.py)
+in channel-first order. CPU convolutions accumulate in FP32 and round
+to the input dtype at each layer. MLX uses the converted mixed-precision
+checkpoint. The script checks exported coordinates against the MLX
+logits, then reports logit errors and occupied-set intersection over union
+(IoU) against PyTorch. Empty unions report null. No parity cutoff is imposed.
+
+Local run on Apple M3 Max, Xcode 27.0 beta, PyTorch 2.11.0, 2026-12-22.
+The [original file](https://huggingface.co/microsoft/TRELLIS-image-large/blob/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/ss_dec_conv3d_16l8_fp16.safetensors)
+matched SHA-256 `1c76d4a40519aa2d711cc263a8404105231ac26db31d946bed48b84fee79009a`.
+Seed 42 at scale 1 yielded two empty grids. Scale 2 exercised positive
+and negative logits. These inputs are synthetic and do not establish
+real-image quality or equivalence to upstream CUDA kernels.
+
+| Seed | Logit RMSE | Max absolute error | 32³ differences | 32³ IoU | 64³ differences | 64³ IoU |
+| --- | --- | --- | --- | --- | --- | --- |
+| 42 | 0.05085 | 0.58348 | 0 | 1.000000 | 8 | 0.999381 |
+| 43 | 0.05063 | 0.50043 | 4 | 0.998906 | 10 | 0.999231 |
+| 44 | 0.04946 | 0.45797 | 1 | 0.999680 | 9 | 0.999157 |

@@ -69,11 +69,13 @@ Every runtime file lives in `Sources/TRELLIS2Runtime/`:
 - Output value types (`Mesh`, `MeshWithVoxel`, PBR layout): `Mesh.swift`
 - Facade (bundle validation; generation is an M1+ stub):
   `TRELLIS2Runtime.swift`
-- CLI executable (`--help`, `--version`, `--check-bundle`):
+- CLI executable (bundle check and sparse stage commands):
   `Sources/TRELLIS2CLI/main.swift`
 - Alpha crop and DINOv3 features: `ConditioningImage.swift`, `DINOv3Conditioner.swift`
 - Sparse flow transformer and direct BF16 loading: `SparseStructureFlowModel.swift`
 - Sampling from image tokens and standalone FLiTo decoding: `SparseStructureStage.swift`
+- Local safetensors diagnostics: `SparseStructureDiagnostics.swift` and
+  `scripts/compare_sparse_decoder.py` (optional manual comparison only)
 - Weight conversion (decoder payload only): `scripts/convert_weights.py`
 
 ## Converter & docs checks

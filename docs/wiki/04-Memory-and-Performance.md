@@ -1,7 +1,10 @@
 # 04 — Memory and Performance
 
-This page records what is known at M0 and what M1–M4 must measure.
-Nothing here is a measured result for this package yet.
+One local Debug CLI run on an Apple M3 Max using the converted production
+decoder and seed 42 at scale 2 took 0.26 seconds wall time. macOS
+`/usr/bin/time -l` reported a peak process footprint of 956,613,832 bytes.
+This includes loading, decoding and writing both grids. It is a single
+warm-cache observation, not a full-pipeline or GPU-only measurement.
 
 ## Why this model is heavy
 

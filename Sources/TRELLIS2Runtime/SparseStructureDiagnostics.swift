@@ -1,0 +1,47 @@
+import Foundation
+import MLX
+
+/// Local safetensors interchange for comparing sparse flow and decoder stages.
+package enum SparseStructureDiagnostics {
+    private static func inputs(_ input: URL) throws -> [String: MLXArray] {
+        guard input.isFileURL, input.pathExtension == "safetensors" else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "expected local input safetensors")
+        }
+        return try loadArrays(url: input, stream: .cpu)
+    }
+
+    package static func sample(checkpoint: URL, input: URL) throws -> Data {
+        let arrays = try inputs(input)
+        guard arrays.count == 2, let noise = arrays["noise"], let tokens = arrays["conditioning"],
+              noise.shape == [1, 16, 16, 16, 8], noise.dtype == .float32,
+              tokens.ndim == 3, tokens.shape[0] == 1, tokens.shape[1] > 0,
+              tokens.shape[2] == 1024, tokens.dtype == .float32 else {
+            throw TRELLIS2Error.invalidConfiguration(
+                reason: "expected FP32 noise [1,16,16,16,8] and conditioning [1,N,1024]")
+        }
+        let values = try SparseStructureStage.sample(
+            noise: noise.asArray(Float.self), conditioning: tokens.asArray(Float.self), checkpoint: checkpoint)
+        return try saveToData(arrays: ["latent": MLXArray(values, noise.shape)])
+    }
+
+    package static func decode(checkpoint: URL, input: URL) throws -> Data {
+        let arrays = try inputs(input)
+        guard arrays.count == 1, let latent = arrays["latent"], latent.shape == [1, 16, 16, 16, 8],
+              latent.dtype == .float32 else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "expected only FP32 latent [1,16,16,16,8]")
+        }
+        let logits = try SparseStructureStage.decoderLogits(
+            latent: latent.asArray(Float.self), checkpoint: checkpoint)
+        return try results(logits: logits)
+    }
+
+    static func results(logits: MLXArray) throws -> Data {
+        var arrays = ["logits": logits.asType(.float32)]
+        for side in [32, 64] {
+            let grid = try SparseStructureStage.coordinates(logits: logits, resolution: side)
+            let rows = grid.coordinates.flatMap { [$0.batch, $0.x, $0.y, $0.z] }
+            arrays["coords_\(side)"] = MLXArray(rows, [grid.count, 4])
+        }
+        return try saveToData(arrays: arrays)
+    }
+}

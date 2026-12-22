@@ -3,20 +3,26 @@ import TRELLIS2Runtime
 
 private func printUsage() {
     let usage = """
-    TRELLIS2CLI — TRELLIS.2 Swift/MLX image-to-3D runtime (M0 scaffold)
+    TRELLIS2CLI — TRELLIS.2 Swift/MLX image-to-3D runtime (M1 in progress)
 
     USAGE:
       TRELLIS2CLI --check-bundle <bundle_dir>
+      TRELLIS2CLI --sample-sparse <flow.safetensors> <inputs.safetensors> <latent.safetensors>
+      TRELLIS2CLI --decode-sparse <decoder.safetensors> <latent.safetensors> <output.safetensors>
       TRELLIS2CLI --version | --help
 
     OPTIONS:
       --check-bundle <dir>  Validate a converted bundle: manifest.json must
                             decode and all 8 required checkpoints must be
                             present. Exits 0 when valid, 1 when not.
+      --sample-sparse       Sample one latent from float32 noise [1,16,16,16,8]
+                            and conditioning [1,N,1024] using the sparse preset.
+      --decode-sparse       Decode one float32 latent [1,16,16,16,8].
+                            Write logits and 32/64 grid coordinates to a new file.
       --version             Print the TRELLIS2Runtime version.
       --help, -h            Print this help.
 
-    Generation is not implemented in M0; see docs/PLAN.md for milestones.
+    Image-to-mesh generation is pending; see docs/PLAN.md for milestones.
     """
     print(usage)
 }
@@ -57,6 +63,30 @@ case "--help", "-h":
 case "--version":
     print(TRELLIS2Runtime.version)
     exit(0)
+case "--sample-sparse", "--decode-sparse":
+    guard arguments.count == 4 else {
+        stderrPrint("error: \(first) requires checkpoint, input and output safetensors paths")
+        exit(2)
+    }
+    let output = URL(fileURLWithPath: arguments[3])
+    guard output.pathExtension == "safetensors" else {
+        stderrPrint("error: output must have a .safetensors extension")
+        exit(2)
+    }
+    guard !FileManager.default.fileExists(atPath: output.path) else {
+        stderrPrint("error: output already exists at \(output.path)")
+        exit(1)
+    }
+    do {
+        let operation = first == "--sample-sparse"
+            ? SparseStructureDiagnostics.sample : SparseStructureDiagnostics.decode
+        let data = try operation(URL(fileURLWithPath: arguments[1]), URL(fileURLWithPath: arguments[2]))
+        try data.write(to: output, options: .withoutOverwriting)
+        print("Wrote sparse results to \(output.path)")
+    } catch {
+        stderrPrint("error: \(error)")
+        exit(1)
+    }
 case "--check-bundle":
     guard arguments.count == 2 else {
         stderrPrint("error: --check-bundle requires exactly one <bundle_dir> argument")

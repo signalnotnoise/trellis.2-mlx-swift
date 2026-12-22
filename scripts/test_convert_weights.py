@@ -15,6 +15,7 @@ import numpy as np
 from safetensors.numpy import load_file, save_file
 
 sys.path.insert(0, os.path.dirname(__file__))
+import compare_sparse_decoder as diagnostic  # noqa: E402
 import convert_weights as cw  # noqa: E402
 
 FIXTURE_PIPELINE = (
@@ -184,6 +185,28 @@ class DecoderConversionTests(unittest.TestCase):
                 self.assertEqual(output.read_bytes(), b"original")
             with self.assertRaises(NotImplementedError):
                 cw.convert_checkpoint_file(source, output, key="sparse_structure_flow_model")
+
+
+class DecoderMetricTests(unittest.TestCase):
+    def test_empty_union_and_pooling(self):
+        expected = np.zeros((1, 64, 64, 64, 1), dtype=np.float32)
+        actual = expected.copy()
+        empty = np.empty((0, 4), dtype=np.int32)
+        data = {"logits": actual, "coords_32": empty, "coords_64": empty}
+        report = diagnostic.compare(expected, data)
+        self.assertIsNone(report["64"]["iou"])
+        self.assertEqual(report["rmse"], 0)
+        actual[0, 1, 1, 1, 0] = 1
+        expected[0, 0, 0, 0, 0] = 1
+        with self.assertRaises(ValueError):
+            diagnostic.compare(expected, data)
+        data["coords_32"] = np.array([[0, 0, 0, 0]], dtype=np.int32)
+        data["coords_64"] = np.array([[0, 1, 1, 1]], dtype=np.int32)
+        report = diagnostic.compare(expected, data)
+        self.assertEqual(report["64"]["disagreements"], 2)
+        self.assertEqual(report["64"]["iou"], 0)
+        self.assertEqual(report["32"]["iou"], 1)
+        self.assertEqual(report["max_abs"], 1)
 
 
 if __name__ == "__main__":

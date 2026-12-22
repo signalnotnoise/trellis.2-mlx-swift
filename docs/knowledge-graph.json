@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 standalone image-to-coordinate pipeline tested with reduced checkpoints. Production parity and mesh generation remain pending.",
+   "M1 production decoder compared on synthetic latents. Full-weight image conditioning, flow and mesh generation remain pending.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]
@@ -45,7 +45,8 @@
     "swift-tests",
     "sparse-structure-stage",
     "sparse-structure-flow",
-    "image-conditioning"
+    "image-conditioning",
+    "sparse-diagnostics"
    ]
   },
   {
@@ -149,10 +150,12 @@
    ],
    "dependsOn": [
     "runtime-facade",
-    "pipeline-manifest"
+    "pipeline-manifest",
+    "sparse-diagnostics"
    ],
    "usedBy": [
-    "ci"
+    "ci",
+    "decoder-comparison"
    ]
   },
   {
@@ -168,7 +171,8 @@
     "pipeline-manifest"
    ],
    "usedBy": [
-    "converter-tests"
+    "converter-tests",
+    "decoder-comparison"
    ]
   },
   {
@@ -181,7 +185,8 @@
     "scripts/test_convert_weights.py"
    ],
    "dependsOn": [
-    "weight-converter"
+    "weight-converter",
+    "decoder-comparison"
    ],
    "usedBy": [
     "ci"
@@ -203,7 +208,8 @@
     "Tests/TRELLIS2RuntimeTests/SparseStructureFlowModelTests.swift",
     "Tests/TRELLIS2RuntimeTests/Fixtures/sparse-flow-shapes.json",
     "Tests/TRELLIS2RuntimeTests/ConditioningImageTests.swift",
-    "Tests/TRELLIS2RuntimeTests/DINOv3ConditionerTests.swift"
+    "Tests/TRELLIS2RuntimeTests/DINOv3ConditionerTests.swift",
+    "Tests/TRELLIS2RuntimeTests/SparseStructureDiagnosticsTests.swift"
    ],
    "entryPoints": [
     "Tests/TRELLIS2RuntimeTests/TRELLIS2ConfigurationTests.swift"
@@ -216,7 +222,8 @@
     "runtime-facade",
     "sparse-structure-stage",
     "sparse-structure-flow",
-    "image-conditioning"
+    "image-conditioning",
+    "sparse-diagnostics"
    ],
    "usedBy": [
     "ci",
@@ -321,7 +328,8 @@
     "image-conditioning"
    ],
    "usedBy": [
-    "swift-tests"
+    "swift-tests",
+    "sparse-diagnostics"
    ]
   },
   {
@@ -359,6 +367,41 @@
    "usedBy": [
     "sparse-structure-stage",
     "swift-tests"
+   ]
+  },
+  {
+   "id": "sparse-diagnostics",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/SparseStructureDiagnostics.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/SparseStructureDiagnostics.swift"
+   ],
+   "dependsOn": [
+    "sparse-structure-stage",
+    "runtime-configuration"
+   ],
+   "usedBy": [
+    "cli",
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "decoder-comparison",
+   "kind": "module",
+   "modules": [
+    "scripts/compare_sparse_decoder.py"
+   ],
+   "entryPoints": [
+    "scripts/compare_sparse_decoder.py"
+   ],
+   "dependsOn": [
+    "cli",
+    "weight-converter"
+   ],
+   "usedBy": [
+    "converter-tests"
    ]
   }
  ]

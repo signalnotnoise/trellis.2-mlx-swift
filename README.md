@@ -15,9 +15,9 @@ decoder preserves the [original mixed precision](docs/wiki/02-Weights-and-Bundle
 
 The [image-to-coordinate API](docs/wiki/02-Weights-and-Bundle.md#image-to-coordinates)
 combines DINOv3, sparse flow and decoding. It requires separately supplied
-local weights and a foreground cutout callback for opaque images. Only
-reduced synthetic models have been tested. Real checkpoint compatibility
-and numerical parity remain unverified.
+local weights and a foreground cutout callback for opaque images. The [production decoder comparison](docs/wiki/03-Build-CI-and-Testing.md#manual-decoder-comparison)
+uses synthetic latents. Full-weight flow, DINOv3 and image-to-coordinate
+quality remain unverified.
 
 **Image-to-mesh generation is unavailable.** Both runtime
 generation methods throw `.notYetImplemented(stage: .sparseStructure)`.
@@ -86,8 +86,13 @@ xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPack
 ```bash
 TRELLIS2CLI --help
 TRELLIS2CLI --version
+TRELLIS2CLI --sample-sparse flow.safetensors inputs.safetensors latent.safetensors
+TRELLIS2CLI --decode-sparse decoder.safetensors latent.safetensors output.safetensors
 TRELLIS2CLI --check-bundle <bundle_dir>   # validates manifest + all 8 checkpoints
 ```
+
+The [sparse commands](docs/wiki/02-Weights-and-Bundle.md#sparse-cli-files)
+run independently of the bundle check and refuse to overwrite outputs.
 
 ### Convert checkpoints
 

@@ -105,7 +105,21 @@ Following the [upstream pipeline](https://github.com/microsoft/TRELLIS.2/blob/ma
 threshold float32 logits above zero, pool occupied cells for 32³ output
 and retain original spatial axis order. The result is a SparseTensor
 with integer batch-zero coordinates. This entry point bypasses the
-eight-file bundle check. Full checkpoint parity remains unverified.
+eight-file bundle check. See the [manual decoder comparison](03-Build-CI-and-Testing.md#manual-decoder-comparison).
+
+## Sparse CLI files
+
+Use local safetensors paths. Outputs must be new files. Shape order is
+batch, X, Y, Z, channel for dense grids.
+
+| Command | Checkpoint | Exact FP32 inputs | Output tensors |
+| --- | --- | --- | --- |
+| `--sample-sparse` | Original BF16 flow | `noise` [1,16,16,16,8] and `conditioning` [1,N,1024] | FP32 `latent` [1,16,16,16,8] |
+| `--decode-sparse` | Converted decoder | `latent` [1,16,16,16,8] | FP32 `logits` [1,64,64,64,1], Int32 `coords_32` and `coords_64` [N,4] |
+
+The sampler uses the default 12-step sparse preset. Coordinate columns
+are batch, X, Y and Z, sorted lexicographically. Empty results retain
+shape [0,4].
 
 ## Licenses
 

@@ -94,13 +94,18 @@ public enum SparseStructureStage {
     public static func decode(
         latent: [Float], checkpoint: URL, pipeline: TRELLIS2PipelineType = .default
     ) throws -> SparseTensor {
+        let logits = try decoderLogits(latent: latent, checkpoint: checkpoint)
+        return try coordinates(logits: logits, resolution: pipeline.sparseStructureResolution)
+    }
+
+    static func decoderLogits(latent: [Float], checkpoint: URL) throws -> MLXArray {
         guard latent.count == 16 * 16 * 16 * 8,
               latent.allSatisfy({ Float16($0).isFinite }) else {
             throw TRELLIS2Error.invalidConfiguration(reason: "expected a finite FP16 [16,16,16,8] latent")
         }
         let decoder = try load(checkpoint: checkpoint)
         let input = MLXArray(latent, [1, 16, 16, 16, 8])
-        return try coordinates(logits: forward(decoder, input: input), resolution: pipeline.sparseStructureResolution)
+        return forward(decoder, input: input).asType(.float32)
     }
 
     // Mirror upstream's explicit casts around the FP16 torso. FLiTo's

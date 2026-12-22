@@ -78,6 +78,14 @@ cross-attention and a gated GELU feed-forward layer. Normalization runs in
 float32. Velocity returns to the sampler in XYZ-channel order. See the
 [upstream model](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/models/sparse_structure_flow.py).
 
+## Sparse stage diagnostics
+
+The CLI calls the same sampler, decoder forward and occupancy extraction
+as SparseStructureStage. It accepts precomputed inputs and exports both
+occupancy grids from a single decoder evaluation. The optional reference
+script reads the original tensors in PyTorch and compares against the
+Swift CLI using the same latent.
+
 ## Normalization
 
 Shape and tex SLats are normalized with the exact 32-channel mean/std

@@ -130,3 +130,8 @@ microsoft/TRELLIS.2-4B pipeline.json)
   Require a caller-supplied background remover for opaque images.
   The DINOv3 file remains outside the eight-checkpoint bundle. Synthetic
   integration passes. Production compatibility and parity are pending.
+- **D13 (2026-12-22) Compare M1 stages independently.** Exchange
+  safetensors at the sampler and decoder boundaries. A manual comparison
+  with the original decoder checkpoint measured high occupancy overlap
+  on synthetic latents. Automated tests use synthetic fixtures only.
+  Full-weight flow, DINOv3 and real-image validation remain open.
