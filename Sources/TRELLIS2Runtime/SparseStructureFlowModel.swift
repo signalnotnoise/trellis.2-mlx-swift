@@ -181,7 +181,10 @@ final class SparseStructureFlowModel: Module {
         }
     }
 
-    func sample(noise: MLXArray, context: MLXArray, parameters: SamplerParameters) throws -> MLXArray {
+    func sample(
+        noise: MLXArray, context: MLXArray, parameters: SamplerParameters,
+        onStep: ((MLXArray) -> Void)? = nil
+    ) throws -> MLXArray {
         let d = dimensions
         let r = d.resolution
         guard noise.shape == [1, r, r, r, 8], context.ndim == 3, context.shape[0] == 1,
@@ -192,7 +195,7 @@ final class SparseStructureFlowModel: Module {
         let positive = context.asType(.bfloat16)
         let negative = MLXArray.zeros(context.shape, dtype: .bfloat16)
         let frequencies = MLXArray((0..<128).map { pow(Float(10000), -Float($0) / 128) })
-        return try MLXFlowEulerSampler.sample(noise: noise, parameters: parameters) { state, time, branch in
+        return try MLXFlowEulerSampler.sample(noise: noise, parameters: parameters, onStep: onStep) { state, time, branch in
             let phase = time.expandedDimensions(axis: 1) * frequencies
             let embedding = concatenated([cos(phase), sin(phase)], axis: -1)
             let t = self.timeOut(silu(self.timeIn(embedding)))

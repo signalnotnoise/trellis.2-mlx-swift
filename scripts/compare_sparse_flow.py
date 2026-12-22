@@ -50,7 +50,14 @@ def metrics(reference, actual):
     }
 
 
-def reference(source, batch):
+def trajectory_metrics(expected, actual):
+    """Compare independent post-update states, excluding initial noise."""
+    if expected.shape != (12, *SHAPE) or actual.shape != expected.shape:
+        raise ValueError("expected 12 post-step states per sampler")
+    return [{"step": i + 1, **metrics(a, b)} for i, (a, b) in enumerate(zip(expected, actual))]
+
+
+def reference(source, batch, *, trace=False, replay=None):
     """Independent PyTorch implementation of the 12-step sparse preset."""
     import torch
     import torch.nn.functional as F
@@ -115,9 +122,13 @@ def reference(source, batch):
         x = torch.from_numpy(batch["noise"]).to("mps")
         tokens = torch.from_numpy(batch["conditioning"]).to("mps", dtype=torch.bfloat16)
         blank = torch.zeros_like(tokens)
+        states = []
         steps = np.linspace(1, 0, 13)
         steps = 5 * steps / (1 + 4 * steps)
         for index, (t, prev) in enumerate(zip(steps, steps[1:])):
+            # For local error, both backends must start each update from the same state.
+            if replay is not None and index:
+                x = torch.from_numpy(replay[index - 1]).to("mps")
             positive = predict(x, t, tokens)
             velocity = positive
             if t >= 0.6:
@@ -127,23 +138,29 @@ def reference(source, batch):
                 ratio = (base - scale * positive).std() / clean.std()
                 velocity = (base - (0.7 * (clean * ratio) + 0.3 * clean)) / scale
             x = x - float(t - prev) * velocity
+            if trace:
+                states.append(x)
             torch.mps.synchronize()
             print(f"PyTorch step {index + 1}/12", file=sys.stderr, flush=True)
-        return x.cpu().numpy()
+        return (torch.stack(states) if trace else x).cpu().numpy()
 
 
-def decode_both(args, root):
+def decode_both(args, root, *, include_replay=False):
     """Use the same MLX decoder on both latents to isolate sampling differences."""
     decoder = root / "converted.safetensors"
     convert_checkpoint_file(args.decoder, decoder, key="sparse_structure_decoder")
     try:
         grids = {}
-        for label in ("mlx", "torch"):
+        labels = ("mlx", "torch", "replay") if include_replay else ("mlx", "torch")
+        for label in labels:
             path = root / f"{label}-grids.safetensors"
             subprocess.run([args.cli.resolve(), "--decode-sparse", decoder,
                             root / f"{label}.safetensors", path], check=True, stdout=subprocess.DEVNULL)
             grids[label] = load_file(path)
-        return compare_grids(grids["torch"]["logits"], grids["mlx"])
+        result = compare_grids(grids["torch"]["logits"], grids["mlx"])
+        if include_replay:
+            result["last_step_replay"] = compare_grids(grids["replay"]["logits"], grids["mlx"])
+        return result
     finally:
         decoder.unlink(missing_ok=True)
 
@@ -152,21 +169,36 @@ def run(args, root):
     batch = load_file(args.inputs) if args.inputs else inputs(args.seed, zero_conditioning=args.zero_conditioning)
     data, output = root / "inputs.safetensors", root / "mlx.safetensors"
     save_file(batch, data)
+    operation = "--trace-sparse" if args.trace else "--sample-sparse"
+    destination = root / "mlx-trace.safetensors" if args.trace else output
     start = time.monotonic()
-    subprocess.run([args.cli.resolve(), "--sample-sparse", args.source, data, output],
+    subprocess.run([args.cli.resolve(), operation, args.source, data, destination],
                    stdout=subprocess.DEVNULL, check=True)
     elapsed = time.monotonic() - start
     print(f"MLX sampling finished in {elapsed:.2f}s", file=sys.stderr, flush=True)
-    actual = load_file(output)["latent"]
-    expected = reference(args.source, batch)
-    report = metrics(expected, actual)
+    actual = load_file(destination)["states" if args.trace else "latent"]
+    expected = reference(args.source, batch, trace=args.trace)
+    if args.trace:
+        steps = trajectory_metrics(expected, actual)
+        save_file({"states": expected}, root / "torch-trace.safetensors")
+        if args.replay_mlx:
+            replay = reference(args.source, batch, trace=True, replay=actual)
+            save_file({"states": replay}, root / "torch-replay.safetensors")
+            save_file({"latent": replay[-1]}, root / "replay.safetensors")
+            for row, local in zip(steps, trajectory_metrics(replay, actual)):
+                row["local_rmse"] = local["rmse"]
+        actual, expected = actual[-1], expected[-1]
+        save_file({"latent": actual}, output)
+        report = {**metrics(expected, actual), "steps": steps}
+    else:
+        report = metrics(expected, actual)
     save_file({"latent": expected}, root / "torch.safetensors")
     report["input"] = str(args.inputs) if args.inputs else {
         "seed": args.seed, "zero_conditioning": args.zero_conditioning,
     }
     report["mlx_seconds"] = elapsed
     if args.decoder:
-        report["shared_mlx_decoder"] = decode_both(args, root)
+        report["shared_mlx_decoder"] = decode_both(args, root, include_replay=args.replay_mlx)
     print(json.dumps(report, indent=2))
 
 
@@ -175,6 +207,9 @@ def main():
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--cli", required=True, type=Path)
     parser.add_argument("--decoder", type=Path, help="Original decoder checkpoint to compare occupancy")
+    parser.add_argument("--trace", action="store_true", help="Compare all 12 post-step states")
+    parser.add_argument("--replay-mlx", action="store_true",
+                        help="Also repeat each PyTorch step from the same input as MLX (implies --trace)")
     parser.add_argument("--output", type=Path, help="New directory for inputs and both latents")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--inputs", type=Path, help="Use an existing sparse flow input file")
@@ -182,6 +217,7 @@ def main():
     parser.add_argument("--zero-conditioning", action="store_true",
                         help="Use zero tokens with seeded noise for an unconditional comparison")
     args = parser.parse_args()
+    args.trace = args.trace or args.replay_mlx
     if args.inputs and args.zero_conditioning:
         parser.error("--zero-conditioning cannot override --inputs")
     if args.output:

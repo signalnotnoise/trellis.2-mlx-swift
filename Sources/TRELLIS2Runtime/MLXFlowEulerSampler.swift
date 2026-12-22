@@ -1,7 +1,7 @@
 import MLX
 
 /// Dense, batch-first sampler for sparse-structure flow. The model closure
-/// owns conditioning and backbone casts. No intermediate trajectory is kept.
+/// owns conditioning and backbone casts. Only diagnostics opt into observing evaluated states.
 enum MLXFlowEulerSampler {
     enum Branch { case positive, negative }
 
@@ -9,6 +9,7 @@ enum MLXFlowEulerSampler {
     /// the requested conditioning branch. Its velocity must match the state.
     static func sample(
         noise: MLXArray, parameters p: SamplerParameters,
+        onStep: ((MLXArray) -> Void)? = nil,
         model: (MLXArray, MLXArray, Branch) throws -> MLXArray
     ) throws -> MLXArray {
         try p.validate()
@@ -45,6 +46,7 @@ enum MLXFlowEulerSampler {
             }
             state = state - Float(t - next) * velocity
             eval(state)
+            onStep?(state)
             t = next
         }
         guard MLX.all(isFinite(state)).item(Bool.self) else {

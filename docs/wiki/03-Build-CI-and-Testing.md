@@ -135,3 +135,46 @@ latent to the CPU and MLX decoders gave one disagreement at each
 resolution (IoU 0.99924 at 32³ and 0.99983 at 64³). The larger difference
 arises when sampling independently. Its cause remains open. Neither
 experiment measures real-image quality.
+
+### Sparse flow traces and replay
+
+Add `--trace` to the manual flow comparison to report RMSE, maximum
+absolute error and cosine similarity for each completed Euler step.
+Use `--replay-mlx` to include tracing and a second PyTorch pass. For example,
+
+```bash
+python3 scripts/compare_sparse_flow.py --cli /path/to/TRELLIS2CLI \
+  --source /path/to/ss_flow_img_dit_1_3B_64_bf16.safetensors \
+  --seed 42 --zero-conditioning --replay-mlx --output /tmp/trellis-replay
+```
+
+The output directory contains `mlx-trace.safetensors` and
+`torch-trace.safetensors` for the independent trajectories. The additional
+`torch-replay.safetensors` stores the outputs of 12 individual updates
+from the same starting states as MLX. Each file contains one FP32
+`states` tensor. Step 1 starts with shared noise. Step 2 starts replay
+from MLX step 1, and so on. The JSON field `local_rmse` measures the
+difference after that one update. The ordinary `rmse` includes the
+effects of earlier steps. These errors do not add linearly.
+
+With `--decoder`, the shared decoder also processes `replay.safetensors`,
+the final PyTorch update from MLX step 11. The report keeps this comparison
+under `shared_mlx_decoder.last_step_replay`.
+
+Selected results from the production checkpoint with zero tokens and
+seed 42 on the same M3 Max. Both MLX traces were identical and their
+last slice exactly matched the earlier untraced latent.
+
+| Step | Independent RMSE | Same-input RMSE |
+| --- | --- | --- |
+| 1 | 0.000115 | 0.000115 |
+| 9 | 0.002242 | 0.000620 |
+| 10 | 0.007599 | 0.001014 |
+| 11 | 0.026045 | 0.001649 |
+| 12 | 0.072442 | 0.004000 |
+
+Starting the final step from the same MLX state reduced disagreements
+from 619 to 21 at 64³ (IoU 0.996515) and from 98 to 1 at 32³
+(IoU 0.999242). Earlier state differences strongly affect this sample.
+The experiment does not identify the responsible kernel or establish
+image-conditioned parity.

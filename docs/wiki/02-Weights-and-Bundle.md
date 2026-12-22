@@ -118,9 +118,13 @@ batch, X, Y, Z, channel for dense grids.
 | Command | Checkpoint | Exact FP32 inputs | Output tensors |
 | --- | --- | --- | --- |
 | `--sample-sparse` | Original BF16 flow | `noise` [1,16,16,16,8] and `conditioning` [1,N,1024] | FP32 `latent` [1,16,16,16,8] |
+| `--trace-sparse` | Original BF16 flow | Same as `--sample-sparse` | FP32 `states` [12,1,16,16,16,8] in step order |
 | `--decode-sparse` | Converted decoder | `latent` [1,16,16,16,8] | FP32 `logits` [1,64,64,64,1], Int32 `coords_32` and `coords_64` [N,4] |
 
-The sampler uses the default 12-step sparse preset. Coordinate columns
+The sampler uses the default 12-step sparse preset. The trace excludes
+initial noise. Its final slice is the latent. Use the single-key latent
+file from `--sample-sparse` or the comparison script for decoding.
+Coordinate columns
 are batch, X, Y and Z, sorted lexicographically. Empty results retain
 shape [0,4].
 

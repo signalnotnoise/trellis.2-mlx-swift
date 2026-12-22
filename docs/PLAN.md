@@ -142,3 +142,7 @@ microsoft/TRELLIS.2-4B pipeline.json)
   Random normalized tokens yielded empty grids. Use zero tokens as a
   second diagnostic with nonempty occupancy. Both inputs are synthetic.
   Flow parity and real-image validation with DINOv3 remain open.
+- **D15 (2026-12-22) Separate single-step error from trajectory drift.**
+  Observe completed Euler states only for diagnostics. Compare independent
+  trajectories, then replay the PyTorch updates using MLX input states.
+  Keep the standalone latent format and public sampling API unchanged.

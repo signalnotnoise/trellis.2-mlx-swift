@@ -8,6 +8,7 @@ private func printUsage() {
     USAGE:
       TRELLIS2CLI --check-bundle <bundle_dir>
       TRELLIS2CLI --sample-sparse <flow.safetensors> <inputs.safetensors> <latent.safetensors>
+      TRELLIS2CLI --trace-sparse <flow.safetensors> <inputs.safetensors> <trace.safetensors>
       TRELLIS2CLI --decode-sparse <decoder.safetensors> <latent.safetensors> <output.safetensors>
       TRELLIS2CLI --version | --help
 
@@ -17,6 +18,7 @@ private func printUsage() {
                             present. Exits 0 when valid, 1 when not.
       --sample-sparse       Sample one latent from float32 noise [1,16,16,16,8]
                             and conditioning [1,N,1024] using the sparse preset.
+      --trace-sparse        Save all 12 post-step float32 states for comparison.
       --decode-sparse       Decode one float32 latent [1,16,16,16,8].
                             Write logits and 32/64 grid coordinates to a new file.
       --version             Print the TRELLIS2Runtime version.
@@ -63,7 +65,7 @@ case "--help", "-h":
 case "--version":
     print(TRELLIS2Runtime.version)
     exit(0)
-case "--sample-sparse", "--decode-sparse":
+case "--sample-sparse", "--trace-sparse", "--decode-sparse":
     guard arguments.count == 4 else {
         stderrPrint("error: \(first) requires checkpoint, input and output safetensors paths")
         exit(2)
@@ -78,9 +80,11 @@ case "--sample-sparse", "--decode-sparse":
         exit(1)
     }
     do {
-        let operation = first == "--sample-sparse"
-            ? SparseStructureDiagnostics.sample : SparseStructureDiagnostics.decode
-        let data = try operation(URL(fileURLWithPath: arguments[1]), URL(fileURLWithPath: arguments[2]))
+        let checkpoint = URL(fileURLWithPath: arguments[1])
+        let input = URL(fileURLWithPath: arguments[2])
+        let data = try first == "--decode-sparse"
+            ? SparseStructureDiagnostics.decode(checkpoint: checkpoint, input: input)
+            : SparseStructureDiagnostics.sample(checkpoint: checkpoint, input: input, trace: first == "--trace-sparse")
         try data.write(to: output, options: .withoutOverwriting)
         print("Wrote sparse results to \(output.path)")
     } catch {

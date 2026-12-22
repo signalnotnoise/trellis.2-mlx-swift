@@ -72,13 +72,20 @@ public enum SparseStructureStage {
         noise: [Float], conditioning: [Float], checkpoint: URL,
         parameters: SamplerParameters = .sparseStructure
     ) throws -> [Float] {
+        try sample(noise: noise, conditioning: conditioning, checkpoint: checkpoint,
+                   parameters: parameters, onStep: nil).asArray(Float.self)
+    }
+
+    static func sample(
+        noise: [Float], conditioning: [Float], checkpoint: URL,
+        parameters: SamplerParameters, onStep: ((MLXArray) -> Void)?
+    ) throws -> MLXArray {
         try parameters.validate()
         let inputs = try flowInputs(noise: noise, conditioning: conditioning)
         try Task.checkCancellation()
         let flow = SparseStructureFlowModel()
         try flow.load(from: checkpoint)
-        let latent = try flow.sample(noise: inputs.noise, context: inputs.context, parameters: parameters)
-        return latent.asArray(Float.self)
+        return try flow.sample(noise: inputs.noise, context: inputs.context, parameters: parameters, onStep: onStep)
     }
 
     static func flowInputs(noise: [Float], conditioning: [Float]) throws -> (noise: MLXArray, context: MLXArray) {

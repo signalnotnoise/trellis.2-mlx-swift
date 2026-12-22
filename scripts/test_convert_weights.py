@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from safetensors.numpy import load_file, save_file
@@ -206,6 +207,44 @@ class SparseFlowMetricTests(unittest.TestCase):
         blank = flow.inputs(42, zero_conditioning=True)
         np.testing.assert_array_equal(blank["noise"], baseline["noise"])
         np.testing.assert_array_equal(blank["conditioning"], np.zeros_like(baseline["conditioning"]))
+
+    def test_trajectory_preserves_step_order_and_validates_intermediate_states(self):
+        states = np.ones((12, *flow.SHAPE), dtype=np.float32)
+        actual = states.copy()
+        actual[2] *= 3
+        steps = flow.trajectory_metrics(states, actual)
+        self.assertEqual([row["step"] for row in steps], list(range(1, 13)))
+        self.assertEqual([row["rmse"] for row in steps], [0, 0, 2] + [0] * 9)
+        actual[2] = np.nan
+        for invalid in (actual, states[:-1], states.astype(np.float16)):
+            with self.assertRaises(ValueError):
+                flow.trajectory_metrics(states, invalid)
+
+    def test_replay_keeps_independent_latents_and_reports_local_errors(self):
+        mlx = np.ones((12, *flow.SHAPE), dtype=np.float32)
+        independent = mlx * 4
+        replay = mlx * 2
+
+        def sample(command, **kwargs):
+            self.assertEqual(command[1], "--trace-sparse")
+            save_file({"states": mlx}, command[-1])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "results"
+            argv = ["compare_sparse_flow.py", "--cli", "cli", "--source", "flow.safetensors",
+                    "--replay-mlx", "--output", str(root)]
+            with patch.object(sys, "argv", argv), patch.object(flow.subprocess, "run", sample), \
+                    patch.object(flow, "reference", side_effect=[independent, replay]) as predict, \
+                    patch("builtins.print") as output:
+                flow.main()
+            np.testing.assert_array_equal(predict.call_args.kwargs["replay"], mlx)
+            report = json.loads(output.call_args.args[0])
+            self.assertEqual(report["rmse"], 3)
+            self.assertEqual([row["local_rmse"] for row in report["steps"]], [1] * 12)
+            for name, states in (("mlx", mlx), ("torch", independent)):
+                latent = load_file(root / f"{name}.safetensors")["latent"]
+                np.testing.assert_array_equal(latent, states[-1])
+            np.testing.assert_array_equal(load_file(root / "torch-replay.safetensors")["states"], replay)
 
     def test_metrics_distinguish_scale_direction_and_invalid_data(self):
         a = np.ones(flow.SHAPE, dtype=np.float32)

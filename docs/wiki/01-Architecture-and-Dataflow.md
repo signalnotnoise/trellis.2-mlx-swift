@@ -88,6 +88,10 @@ Swift CLI using the same latent. For sparse flow the reference runs
 the 12-step schedule on PyTorch MPS, starting with the same noise and
 conditioning as the CLI. Optionally, one converted MLX decoder processes
 both latents so the grid comparison isolates differences from sampling.
+An internal observer can collect the evaluated FP32 state once per Euler
+update, after both guidance branches have been combined. Replay starts
+each PyTorch update from the preceding MLX state, using the original
+noise for step one. Independent trajectories still supply both decodes.
 
 ## Normalization
 

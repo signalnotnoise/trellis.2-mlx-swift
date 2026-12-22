@@ -88,6 +88,7 @@ xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPack
 TRELLIS2CLI --help
 TRELLIS2CLI --version
 TRELLIS2CLI --sample-sparse flow.safetensors inputs.safetensors latent.safetensors
+TRELLIS2CLI --trace-sparse flow.safetensors inputs.safetensors trace.safetensors
 TRELLIS2CLI --decode-sparse decoder.safetensors latent.safetensors output.safetensors
 TRELLIS2CLI --check-bundle <bundle_dir>   # validates manifest + all 8 checkpoints
 ```

@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 production flow and decoder exercised with synthetic inputs. Flow parity, full-weight image conditioning and mesh generation remain pending.",
+   "M1 diagnostics compare production flow trajectories, individual Euler updates and decoder grids on synthetic inputs. Flow parity, full-weight image conditioning and mesh generation remain pending.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]

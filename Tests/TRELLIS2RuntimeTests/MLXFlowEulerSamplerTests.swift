@@ -42,6 +42,23 @@ final class MLXFlowEulerSamplerTests: XCTestCase {
         XCTAssertEqual(result.asArray(Float.self), [-2.5, -2.5])
     }
 
+    func testTraceContainsOnlyCompletedEulerStates() throws {
+        let p = SamplerParameters(steps: 2, guidanceStrength: 3, guidanceRescale: 0,
+                                  guidanceInterval: 0.9...1, rescaleT: 3)
+        let noise = MLXArray.zeros([1, 2], dtype: .float16)
+        var states: [MLXArray] = []
+        let final = try MLXFlowEulerSampler.sample(noise: noise, parameters: p, onStep: {
+            states.append($0)
+        }) { state, _, branch in
+            MLXArray.ones(state.shape) * (branch == .positive ? Float(2) : Float(1))
+        }
+        let trace = stacked(states, axis: 0)
+        XCTAssertEqual(trace.shape, [2, 1, 2])
+        XCTAssertEqual(trace.dtype, .float32)
+        XCTAssertEqual(trace.asArray(Float.self), [-1, -1, -2.5, -2.5])
+        XCTAssertEqual(states.last?.asArray(Float.self), final.asArray(Float.self))
+    }
+
     func testZeroStrengthOnlyRequestsNegativeBranch() throws {
         var p = SamplerParameters.sparseStructure
         p.guidanceInterval = 0...1

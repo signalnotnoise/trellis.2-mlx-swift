@@ -10,7 +10,7 @@ package enum SparseStructureDiagnostics {
         return try loadArrays(url: input, stream: .cpu)
     }
 
-    package static func sample(checkpoint: URL, input: URL) throws -> Data {
+    package static func sample(checkpoint: URL, input: URL, trace: Bool = false) throws -> Data {
         let arrays = try inputs(input)
         guard arrays.count == 2, let noise = arrays["noise"], let tokens = arrays["conditioning"],
               noise.shape == [1, 16, 16, 16, 8], noise.dtype == .float32,
@@ -19,9 +19,12 @@ package enum SparseStructureDiagnostics {
             throw TRELLIS2Error.invalidConfiguration(
                 reason: "expected FP32 noise [1,16,16,16,8] and conditioning [1,N,1024]")
         }
-        let values = try SparseStructureStage.sample(
-            noise: noise.asArray(Float.self), conditioning: tokens.asArray(Float.self), checkpoint: checkpoint)
-        return try saveToData(arrays: ["latent": MLXArray(values, noise.shape)])
+        var states: [MLXArray] = []
+        let record: (MLXArray) -> Void = { states.append($0) }
+        let latent = try SparseStructureStage.sample(
+            noise: noise.asArray(Float.self), conditioning: tokens.asArray(Float.self),
+            checkpoint: checkpoint, parameters: .sparseStructure, onStep: trace ? record : nil)
+        return try saveToData(arrays: trace ? ["states": stacked(states, axis: 0)] : ["latent": latent])
     }
 
     package static func decode(checkpoint: URL, input: URL) throws -> Data {

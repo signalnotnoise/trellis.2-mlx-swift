@@ -49,7 +49,10 @@ latent export. It excludes conditioning, decoding and the PyTorch run.
 
 Schedule values are computed on demand. State and velocities accumulate
 in float32. Each step evaluates the new state and discards its history.
-Only guided steps require two model predictions.
+Only guided steps require two model predictions. The optional
+`--trace-sparse` command retains 12 evaluated FP32 states (1.5 MiB of
+tensor payload) and stacks them for export. Normal sampling and the image
+pipeline install no observer. Replay adds a second PyTorch sampling pass.
 
 ## Standing rules for M1+
 
