@@ -7,7 +7,9 @@ private func printUsage() {
 
     USAGE:
       TRELLIS2CLI --check-bundle <bundle_dir>
-      TRELLIS2CLI --condition-sparse <dino.safetensors> <cutout.png> <inputs.safetensors>
+      TRELLIS2CLI --sparse-coordinates <dino> <flow> <converted-decoder> <cutout.png> <output.safetensors>
+                  [--seed N] [--pipeline 512|1024|1024_cascade|1536_cascade]
+      TRELLIS2CLI --condition-sparse <dino.safetensors> <cutout.png> <inputs.safetensors> [--seed N]
       TRELLIS2CLI --trace-condition <dino.safetensors> <cutout.png> <trace.safetensors>
       TRELLIS2CLI --sample-sparse <flow.safetensors> <inputs.safetensors> <latent.safetensors>
       TRELLIS2CLI --trace-sparse <flow.safetensors> <inputs.safetensors> <trace.safetensors>
@@ -19,7 +21,10 @@ private func printUsage() {
       --check-bundle <dir>  Validate a converted bundle: manifest.json must
                             decode and all 8 required checkpoints must be
                             present. Exits 0 when valid, 1 when not.
-      --condition-sparse    Encode an upright transparent cutout and add seed 42 noise.
+      --sparse-coordinates  Run image to integer coordinates with local safetensors.
+                            Default 1024_cascade yields a 32³ grid. Use 1024 for 64³.
+      --condition-sparse    Encode an upright transparent cutout and add seeded noise.
+      --seed N              Unsigned 64-bit seed for either command (default 42).
       --trace-condition     Export normalized pixels and DINOv3 tokens for comparison.
       --sample-sparse       Sample one latent from float32 noise [1,16,16,16,8]
                             and conditioning [1,N,1024] using the sparse preset.
@@ -72,13 +77,32 @@ case "--help", "-h":
 case "--version":
     print(TRELLIS2Runtime.version)
     exit(0)
-case "--condition-sparse", "--trace-condition", "--sample-sparse", "--trace-sparse",
+case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sample-sparse", "--trace-sparse",
      "--decode-sparse", "--trace-blocks", "--trace-blocks-fp32":
-    guard arguments.count == 4 else {
-        stderrPrint("error: \(first) requires checkpoint, input and output paths")
+    let direct = first == "--sparse-coordinates"
+    let pathCount = direct ? 5 : 3
+    guard arguments.count > pathCount else {
+        stderrPrint("error: \(first) requires \(pathCount) paths")
         exit(2)
     }
-    let output = URL(fileURLWithPath: arguments[3])
+    var config = TRELLIS2Configuration.upstreamDefault
+    var flags = arguments.dropFirst(pathCount + 1)
+    var seen = Set<String>()
+    while let flag = flags.popFirst() {
+        guard let value = flags.popFirst(), seen.insert(flag).inserted else {
+            stderrPrint("error: missing value or duplicate option \(flag)")
+            exit(2)
+        }
+        if flag == "--seed", direct || first == "--condition-sparse", let seed = UInt64(value) {
+            config.seed = seed
+        } else if flag == "--pipeline", direct, let pipeline = TRELLIS2PipelineType(rawValue: value) {
+            config.pipelineType = pipeline
+        } else {
+            stderrPrint("error: invalid option or value for \(first): \(flag) \(value)")
+            exit(2)
+        }
+    }
+    let output = URL(fileURLWithPath: arguments[pathCount])
     guard output.pathExtension == "safetensors" else {
         stderrPrint("error: output must have a .safetensors extension")
         exit(2)
@@ -89,12 +113,16 @@ case "--condition-sparse", "--trace-condition", "--sample-sparse", "--trace-spar
     }
     do {
         let checkpoint = URL(fileURLWithPath: arguments[1])
-        let input = URL(fileURLWithPath: arguments[2])
+        let input = URL(fileURLWithPath: arguments[pathCount - 1])
         let data: Data
         switch first {
+        case "--sparse-coordinates":
+            data = try SparseStructureDiagnostics.coordinates(
+                conditioner: checkpoint, flow: URL(fileURLWithPath: arguments[2]),
+                decoder: URL(fileURLWithPath: arguments[3]), input: input, configuration: config)
         case "--condition-sparse", "--trace-condition":
             data = try SparseStructureDiagnostics.condition(
-                checkpoint: checkpoint, input: input, trace: first == "--trace-condition")
+                checkpoint: checkpoint, input: input, trace: first == "--trace-condition", seed: config.seed)
         case "--decode-sparse":
             data = try SparseStructureDiagnostics.decode(checkpoint: checkpoint, input: input)
         case "--trace-blocks", "--trace-blocks-fp32":

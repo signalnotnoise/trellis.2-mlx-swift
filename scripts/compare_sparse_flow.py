@@ -168,6 +168,18 @@ def reference(source, batch, *, trace=False, replay=None, probe=None, fp32=False
         return (torch.stack(states) if trace else x).cpu().numpy()
 
 
+def verify_coordinates(direct, staged):
+    """Require exact equality to the selected, validated MLX grid including row order."""
+    if set(direct) not in ({"coords_32"}, {"coords_64"}):
+        raise ValueError("expected a single coords_32 or coords_64 tensor")
+    name, rows = next(iter(direct.items()))
+    if rows.dtype != np.int32 or rows.ndim != 2 or rows.shape[1] != 4:
+        raise ValueError(f"expected Int32 {name} [N,4]")
+    if not np.array_equal(rows, staged[name]):
+        raise ValueError(f"{name} differs from staged MLX output, check the image, seed and checkpoints")
+    return {"grid": name, "matched_rows": len(rows)}
+
+
 def decode_both(args, root, *, include_replay=False):
     """Use the same MLX decoder on both latents to isolate sampling differences."""
     decoder = root / "converted.safetensors"
@@ -187,6 +199,8 @@ def decode_both(args, root, *, include_replay=False):
                             root / f"{label}.safetensors", path], check=True, stdout=subprocess.DEVNULL)
             grids[label] = load_file(path)
         result = compare_grids(grids["torch"]["logits"], grids["mlx"])
+        if args.verify_coordinates:
+            result["direct"] = verify_coordinates(load_file(args.verify_coordinates), grids["mlx"])
         if include_replay:
             result["last_step_replay"] = compare_grids(grids["replay"]["logits"], grids["mlx"])
         if args.baseline_cli:
@@ -308,6 +322,8 @@ def main():
     parser.add_argument("--trace-baseline", action="store_true",
                         help="Trace both builds and apply --replay-mlx to both when requested")
     parser.add_argument("--decoder", type=Path, help="Original decoder checkpoint to compare occupancy")
+    parser.add_argument("--verify-coordinates", type=Path,
+                        help="Require --sparse-coordinates output to match the staged MLX grid exactly")
     parser.add_argument("--trace", action="store_true", help="Compare all 12 post-step states")
     parser.add_argument("--replay-mlx", action="store_true",
                         help="Also repeat each PyTorch step from the same input as MLX (implies --trace)")
@@ -319,6 +335,8 @@ def main():
     parser.add_argument("--zero-conditioning", action="store_true",
                         help="Use zero tokens with seeded noise for an unconditional comparison")
     args = parser.parse_args()
+    if args.verify_coordinates and not (args.decoder and args.inputs):
+        parser.error("--verify-coordinates requires --decoder and --inputs")
     if args.trace_baseline and not args.baseline_cli:
         parser.error("--trace-baseline requires --baseline-cli")
     args.trace = args.trace or args.replay_mlx or args.trace_baseline

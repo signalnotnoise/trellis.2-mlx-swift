@@ -68,9 +68,9 @@ final class ConditioningImageTests: XCTestCase {
         let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(input as CFURL, "public.png" as CFString, 1, nil))
         CGImageDestinationAddImage(destination, try image(rect: CGRect(x: 1, y: 1, width: 5, height: 5)), nil)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
-        func export(_ trace: Bool) throws -> [String: MLXArray] {
+        func export(_ trace: Bool, seed: UInt64 = 42) throws -> [String: MLXArray] {
             let data = try SparseStructureDiagnostics.condition(
-                checkpoint: file, input: input, trace: trace, dimensions: d)
+                checkpoint: file, input: input, trace: trace, dimensions: d, seed: seed)
             return try loadArrays(data: data)
         }
         let trace = try export(true)
@@ -82,6 +82,9 @@ final class ConditioningImageTests: XCTestCase {
         XCTAssertEqual(trace["conditioning"]?.asArray(Float.self), batch["conditioning"]?.asArray(Float.self))
         let expected = MLXRandom.normal([1, 16, 16, 16, 8], key: MLXRandom.key(42))
         XCTAssertEqual(batch["noise"]?.asArray(Float.self), expected.asArray(Float.self))
+        let alternate = try export(false, seed: 43)
+        XCTAssertEqual(alternate["conditioning"]?.asArray(Float.self), batch["conditioning"]?.asArray(Float.self))
+        XCTAssertNotEqual(alternate["noise"]?.asArray(Float.self), batch["noise"]?.asArray(Float.self))
         try Data("invalid".utf8).write(to: input)
         XCTAssertThrowsError(try export(false)) { error in
             guard case TRELLIS2Error.invalidImage = error else { return XCTFail("Unexpected error: \(error)") }

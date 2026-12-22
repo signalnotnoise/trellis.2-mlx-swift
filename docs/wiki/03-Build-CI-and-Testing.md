@@ -340,5 +340,40 @@ and 10,324 occupied voxels from the MLX sample at 32³ and 64³.
 | Independent samplers, shared MLX decoder | 3 | 0.998716 | 43 | 0.995842 |
 | Shared MLX latent, CPU and MLX decoders | 1 | 0.999572 | 1 | 0.999903 |
 
-Only the chair ran through the full sparse comparison. The robot test
-ended at encoder output. Neither test exercises mesh generation.
+### Direct coordinate export
+
+To check the public image-to-coordinate API against separate stage calls,
+use identical original weights, image and seed. The direct command needs
+the converted decoder. The comparison script accepts the original decoder
+and converts it in temporary storage.
+
+```bash
+TRELLIS2CLI --sparse-coordinates model.safetensors flow.safetensors decoder.safetensors \
+  cutout.png coords.safetensors --seed 43 --pipeline 1024
+TRELLIS2CLI --condition-sparse model.safetensors cutout.png inputs.safetensors --seed 43
+python3 scripts/compare_sparse_flow.py --cli "$(command -v TRELLIS2CLI)" \
+  --source flow.safetensors --inputs inputs.safetensors \
+  --decoder ss_dec_conv3d_16l8_fp16.safetensors --verify-coordinates coords.safetensors
+```
+
+The check requires one Int32 coordinate matrix and compares every row in
+order against the staged MLX grid. It fails on any difference. The JSON
+field `shared_mlx_decoder.direct` reports the matching grid and row count.
+The separate IoU measurements compare independent MLX and PyTorch sampling
+through the same MLX decoder.
+
+On the same M3 Max and original checkpoints, the direct chair export
+(default pipeline, seed 42) matched all 2,334 staged 32³ rows in order.
+The direct robot export (1024 pipeline, seed 43) matched all 17,764
+staged 64³ rows. Robot conditioning tensors were identical across seeds
+and the noise tensors differed.
+
+| Robot seed | Latent RMSE | 32³ differences | 32³ IoU | 64³ differences | 64³ IoU |
+| --- | --- | --- | --- | --- | --- |
+| 42 | 0.038134 | 19 | 0.996136 | 270 | 0.989010 |
+| 43 | 0.356588 | 1,146 | 0.744368 | 6,523 | 0.687266 |
+
+The independent CPU decoder on each MLX latent matched the 32³ grid
+exactly. At 64³ it differed by one voxel on seed 42 and none on seed 43.
+The seed 43 discrepancy is visible in the sampled latents before decoding.
+These two trials do not establish the cause or general image quality.

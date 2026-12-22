@@ -22,6 +22,25 @@ final class SparseStructureDiagnosticsTests: XCTestCase {
         XCTAssertEqual(arrays["coords_64"]?.asArray(Int32.self), [0, 4, 6, 8, 0, 5, 7, 9])
     }
 
+    func testCoordinateFileMatchesSelectedDecoderGrid() throws {
+        var values = [Float](repeating: -1, count: 64 * 64 * 64)
+        values[0] = 1
+        values[1] = 1
+        let logits = MLXArray(values, [1, 64, 64, 64, 1])
+        let staged = try loadArrays(data: SparseStructureDiagnostics.results(logits: logits))
+        for pipeline in TRELLIS2PipelineType.allCases {
+            let side = pipeline.sparseStructureResolution
+            let key = "coords_\(side)"
+            let grid = try SparseStructureStage.coordinates(logits: logits, resolution: side)
+            let data = try SparseStructureDiagnostics.coordinateData(grid, pipeline: pipeline)
+            let direct = try loadArrays(data: data)
+            XCTAssertEqual(Set(direct.keys), [key])
+            XCTAssertEqual(direct[key]?.shape, [side == 32 ? 1 : 2, 4])
+            XCTAssertEqual(direct[key]?.dtype, .int32)
+            XCTAssertEqual(direct[key]?.asArray(Int32.self), staged[key]?.asArray(Int32.self))
+        }
+    }
+
     func testEmptyGridRetainsFourColumns() throws {
         let data = try SparseStructureDiagnostics.results(logits: .zeros([1, 64, 64, 64, 1]))
         let arrays = try loadArrays(data: data)

@@ -118,12 +118,20 @@ batch, X, Y, Z, channel for dense grids.
 
 | Command | Checkpoint | Inputs | Output tensors |
 | --- | --- | --- | --- |
-| `--condition-sparse` | Local DINOv3 | Upright transparent cutout, first frame | FP32 `conditioning` [1,1029,1024] and seed 42 MLX `noise` [1,16,16,16,8] |
+| `--sparse-coordinates` | Local DINOv3, original BF16 flow, converted decoder | Upright transparent cutout, first frame | One Int32 tensor `coords_32` or `coords_64` [N,4] |
+| `--condition-sparse` | Local DINOv3 | Upright transparent cutout, first frame | FP32 `conditioning` [1,1029,1024] and seeded MLX `noise` [1,16,16,16,8] |
 | `--trace-condition` | Local DINOv3 | Same cutout | Same tokens and normalized FP32 `pixels` [1,512,512,3] |
 | `--sample-sparse` | Original BF16 flow | `noise` [1,16,16,16,8] and `conditioning` [1,N,1024] | FP32 `latent` [1,16,16,16,8] |
 | `--trace-sparse` | Original BF16 flow | Same as `--sample-sparse` | FP32 `states` [12,1,16,16,16,8] in step order |
 | `--trace-blocks` and `--trace-blocks-fp32` | Original BF16 flow | Same keys as sampling, with step 11 state in `noise` | FP32 activations and velocity |
 | `--decode-sparse` | Converted decoder | `latent` [1,16,16,16,8] | FP32 `logits` [1,64,64,64,1], Int32 `coords_32` and `coords_64` [N,4] |
+
+Append `--seed N` to `--condition-sparse` or `--sparse-coordinates` to override
+the default UInt64 seed 42. Both use the same MLX random key and noise
+shape. Only the direct command accepts `--pipeline`. Values `512`,
+`1024_cascade` (default) and `1536_cascade` select a 32³ grid. The
+non-cascade `1024` mode selects a 64³ grid. These names select the sparse
+grid only. No shape or texture model runs.
 
 The sampler uses the default 12-step sparse preset. The trace excludes
 initial noise. Its final slice is the latent. Use the single-key latent

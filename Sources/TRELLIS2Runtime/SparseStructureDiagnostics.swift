@@ -11,25 +11,47 @@ package enum SparseStructureDiagnostics {
         return try loadArrays(url: input, stream: .cpu)
     }
 
-    package static func condition(checkpoint: URL, input: URL, trace: Bool) throws -> Data {
-        try condition(checkpoint: checkpoint, input: input, trace: trace, dimensions: .init())
-    }
-
-    static func condition(
-        checkpoint: URL, input: URL, trace: Bool, dimensions: DINOv3Conditioner.Dimensions
-    ) throws -> Data {
+    private static func cutout(_ input: URL) throws -> CGImage {
         guard input.isFileURL, let source = CGImageSourceCreateWithURL(input as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw TRELLIS2Error.invalidImage(reason: "expected a local upright image with transparency")
         }
+        return image
+    }
+
+    package static func coordinates(
+        conditioner: URL, flow: URL, decoder: URL, input: URL, configuration: TRELLIS2Configuration
+    ) throws -> Data {
+        let grid = try SparseStructureStage.coordinates(
+            image: cutout(input), conditioner: conditioner, flow: flow, decoder: decoder,
+            configuration: configuration)
+        return try coordinateData(grid, pipeline: configuration.pipelineType)
+    }
+
+    static func coordinateData(_ grid: SparseTensor, pipeline: TRELLIS2PipelineType) throws -> Data {
+        let side = pipeline.sparseStructureResolution
+        return try saveToData(arrays: ["coords_\(side)": coordinateRows(grid)])
+    }
+
+    package static func condition(
+        checkpoint: URL, input: URL, trace: Bool, seed: UInt64 = TRELLIS2Configuration.upstreamDefault.seed
+    ) throws -> Data {
+        try condition(checkpoint: checkpoint, input: input, trace: trace, dimensions: .init(), seed: seed)
+    }
+
+    static func condition(
+        checkpoint: URL, input: URL, trace: Bool, dimensions: DINOv3Conditioner.Dimensions,
+        seed: UInt64 = TRELLIS2Configuration.upstreamDefault.seed
+    ) throws -> Data {
+        let image = try cutout(input)
         let result = try SparseStructureStage.condition(
             image: image, checkpoint: checkpoint, dimensions: dimensions, removeBackground: nil)
         var arrays = ["conditioning": result.tokens]
         if trace {
             arrays["pixels"] = result.pixels
         } else {
-            let seed = TRELLIS2Configuration.upstreamDefault.seed
-            arrays["noise"] = MLXRandom.normal([1, 16, 16, 16, 8], key: MLXRandom.key(seed))
+            arrays["noise"] = SparseStructureStage.initialNoise(
+                seed: seed, resolution: SparseStructureFlowModel.Dimensions().resolution)
         }
         return try saveToData(arrays: arrays)
     }
@@ -77,12 +99,16 @@ package enum SparseStructureDiagnostics {
         return try results(logits: logits)
     }
 
+    private static func coordinateRows(_ grid: SparseTensor) -> MLXArray {
+        let rows = grid.coordinates.flatMap { [$0.batch, $0.x, $0.y, $0.z] }
+        return MLXArray(rows, [grid.count, 4])
+    }
+
     static func results(logits: MLXArray) throws -> Data {
         var arrays = ["logits": logits.asType(.float32)]
         for side in [32, 64] {
             let grid = try SparseStructureStage.coordinates(logits: logits, resolution: side)
-            let rows = grid.coordinates.flatMap { [$0.batch, $0.x, $0.y, $0.z] }
-            arrays["coords_\(side)"] = MLXArray(rows, [grid.count, 4])
+            arrays["coords_\(side)"] = coordinateRows(grid)
         }
         return try saveToData(arrays: arrays)
     }

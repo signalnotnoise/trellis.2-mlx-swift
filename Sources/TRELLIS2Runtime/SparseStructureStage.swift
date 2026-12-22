@@ -39,14 +39,17 @@ public enum SparseStructureStage {
             try Task.checkCancellation()
             let model = SparseStructureFlowModel(flowDimensions)
             try model.load(from: flow)
-            let r = flowDimensions.resolution
-            let noise = MLXRandom.normal([1, r, r, r, 8], key: MLXRandom.key(configuration.seed))
+            let noise = initialNoise(seed: configuration.seed, resolution: flowDimensions.resolution)
             return try model.sample(noise: noise, context: tokens, parameters: configuration.sparseStructureSampler)
         }()
         try Task.checkCancellation()
         let model = try load(checkpoint: decoder, config: decoderConfig)
         return try coordinates(logits: forward(model, input: latent),
                                resolution: configuration.pipelineType.sparseStructureResolution)
+    }
+
+    static func initialNoise(seed: UInt64, resolution r: Int) -> MLXArray {
+        MLXRandom.normal([1, r, r, r, 8], key: MLXRandom.key(seed))
     }
 
     // Share the exact preprocessing and unlearned normalization with CLI diagnostics.

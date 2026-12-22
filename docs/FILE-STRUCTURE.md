@@ -33,7 +33,7 @@ trellis.2-mlx-swift/
 │   │   ├── ConditioningImage.swift      # Alpha crop, foreground callback and normalized pixels
 │   │   ├── DINOv3Conditioner.swift       # ViT-L/16, 2D RoPE and local checkpoint loading
 │   │   ├── SparseStructureFlowModel.swift # BF16 transformer, 3D RoPE and strict loading
-│   │   ├── SparseStructureDiagnostics.swift # CLI safetensors interchange
+│   │   ├── SparseStructureDiagnostics.swift # Direct and staged sparse coordinate exports
 │   │   ├── SparseStructureStage.swift  # Image-to-coordinate pipeline, sampling and decoding
 │   │   └── TRELLIS2Runtime.swift        # Facade: bundle-validating init, generate() M1+ stub
 │   └── TRELLIS2CLI/
@@ -62,7 +62,7 @@ trellis.2-mlx-swift/
 │   ├── convert_weights.py          # Checkpoint mapping (8), manifest/normalization writing; mixed-precision decoder conversion
 │   └── test_convert_weights.py     # unittest for the mapping, manifest, header reading, conversion
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D19
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D20
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)

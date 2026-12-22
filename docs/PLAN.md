@@ -169,3 +169,12 @@ microsoft/TRELLIS.2-4B pipeline.json)
   RMSE versus Transformers was below 0.0000022 with shared pixels.
   Keep the checkpoint separate from the bundle. Opaque CLI images still
   require external cutout preparation.
+- **D20 (2026-12-22) Expose direct sparse coordinate export.** Run the
+  public image-to-coordinate API from the CLI with three local checkpoints.
+  Share keyed noise and coordinate serialization with the staged commands.
+  Verify the selected grid row for row against staged MLX output. Keep
+  this separate from mesh generation and the eight-file bundle check.
+  Direct and staged MLX exports matched exactly on the chair and robot.
+  The robot's 64³ IoU against independent PyTorch sampling dropped from
+  0.989010 on seed 42 to 0.687266 on seed 43. Investigate conditioned
+  trajectory divergence before claiming numerical parity.

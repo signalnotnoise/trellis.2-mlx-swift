@@ -312,6 +312,18 @@ class SparseFlowMetricTests(unittest.TestCase):
         self.assertEqual(grids["last_step_replay"]["difference"], -1)
         self.assertEqual(grids["baseline"]["last_step_replay"]["difference"], -2)
 
+    def test_direct_coordinates_require_exact_grid_layout_and_order(self):
+        rows = np.array([[0, 1, 2, 3], [0, 1, 2, 4]], dtype=np.int32)
+        empty = np.empty((0, 4), dtype=np.int32)
+        staged = {"coords_32": rows, "coords_64": empty}
+        self.assertEqual(flow.verify_coordinates({"coords_32": rows}, staged),
+                         {"grid": "coords_32", "matched_rows": 2})
+        self.assertEqual(flow.verify_coordinates({"coords_64": empty}, staged)["matched_rows"], 0)
+        for bad in (staged, {}, {"coords_16": rows}, {"coords_32": rows[::-1]},
+                    {"coords_32": rows.astype(np.float32)}, {"coords_64": empty.ravel()}):
+            with self.assertRaises(ValueError):
+                flow.verify_coordinates(bad, staged)
+
     def test_baseline_reuses_inputs_reference_and_current_decoder(self):
         current, old = Path("current").resolve(), Path("old").resolve()
         samples = []

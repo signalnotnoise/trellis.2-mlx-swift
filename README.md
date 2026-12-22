@@ -88,6 +88,7 @@ xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPack
 ```bash
 TRELLIS2CLI --help
 TRELLIS2CLI --version
+TRELLIS2CLI --sparse-coordinates model.safetensors flow.safetensors decoder.safetensors cutout.png coords.safetensors
 TRELLIS2CLI --condition-sparse model.safetensors cutout.png inputs.safetensors
 TRELLIS2CLI --sample-sparse flow.safetensors inputs.safetensors latent.safetensors
 TRELLIS2CLI --trace-sparse flow.safetensors inputs.safetensors trace.safetensors
@@ -97,6 +98,11 @@ TRELLIS2CLI --check-bundle <bundle_dir>   # validates manifest + all 8 checkpoin
 
 The [sparse commands](docs/wiki/02-Weights-and-Bundle.md#sparse-cli-files)
 run independently of the bundle check and refuse to overwrite outputs.
+For `--sparse-coordinates`, supply the local DINOv3 checkpoint, original
+BF16 sparse flow, converted decoder and an upright transparent cutout.
+The default seed is 42 and the default grid is 32³. Append
+`--seed 43 --pipeline 1024` for a different sample on a 64³ grid.
+The result contains occupied voxel indices. Mesh generation is still pending.
 
 ### Convert checkpoints
 

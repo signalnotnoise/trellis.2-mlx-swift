@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 manual validation covers original DINOv3 features, BF16 sampling and sparse decoding. Broader image validation and mesh generation remain open.",
+   "M1 manual validation covers direct and staged coordinate exports with original DINOv3 features, BF16 sampling and sparse decoding. Broader image validation and mesh generation remain open.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]
@@ -46,7 +46,8 @@
     "sparse-structure-stage",
     "sparse-structure-flow",
     "image-conditioning",
-    "sparse-diagnostics"
+    "sparse-diagnostics",
+    "cli"
    ]
   },
   {
@@ -62,7 +63,8 @@
    "usedBy": [
     "mesh",
     "swift-tests",
-    "sparse-structure-stage"
+    "sparse-structure-stage",
+    "sparse-diagnostics"
    ]
   },
   {
@@ -151,7 +153,8 @@
    "dependsOn": [
     "runtime-facade",
     "pipeline-manifest",
-    "sparse-diagnostics"
+    "sparse-diagnostics",
+    "runtime-configuration"
    ],
    "usedBy": [
     "ci",
@@ -389,7 +392,8 @@
     "sparse-structure-stage",
     "runtime-configuration",
     "sparse-structure-flow",
-    "image-conditioning"
+    "image-conditioning",
+    "sparse-tensor"
    ],
    "usedBy": [
     "cli",

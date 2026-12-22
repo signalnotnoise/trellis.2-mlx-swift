@@ -40,6 +40,10 @@ one model and builds one set of XYZ rotary tables for all steps. The
 standalone API returns host floats so the flow can be released before
 decoder loading. Peak memory with real weights remains unmeasured.
 
+The direct coordinate command keeps features and latents on the device
+between model calls. It writes only the selected grid and skips intermediate
+safetensors. The staged commands remain useful for replay and validation.
+
 One local Debug CLI invocation on an M3 Max took 43.12 seconds for the
 production BF16 checkpoint and 1,029 synthetic tokens (seed 42). This
 wall time includes process startup, weight loading, all 12 steps and

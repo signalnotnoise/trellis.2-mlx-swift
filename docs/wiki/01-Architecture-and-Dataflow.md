@@ -56,7 +56,8 @@ only patch positions. The [TRELLIS extractor](https://github.com/microsoft/TRELL
 uses non-affine final LayerNorm on all 1,029 tokens. These 1024-wide
 features go directly into the existing sparse flow sampler. The CLI and
 image-to-coordinate API share preprocessing and feature extraction.
-The CLI exports either the normalized pixels for independent encoder
+The direct command calls SparseStructureStage.coordinates with the selected
+pipeline and seed. The staged CLI exports either the normalized pixels for independent encoder
 comparison or explicit noise for replaying the flow sampler.
 
 ## Samplers
