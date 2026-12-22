@@ -2,9 +2,8 @@
 
 Adapted from the FLiTo engineering standards
 (`docs/engineering_standards.md` in `flito-mlx-swift`) to this repo's
-M0 reality. Rules that only bite when model code lands are marked
-**M1+**; they are the standing rule for that work, not a claim about
-the scaffold.
+current implementation. M1+ rules apply to SparseStructureStage
+and all future model code.
 
 ## 1. One primary type per file
 
@@ -47,18 +46,15 @@ Every converted checkpoint loads with verification
 weights with a weaker verify set. A load that silently drops or invents
 keys is a bug, not a convenience.
 
-At M0 this rule is recorded ahead of the code it governs:
-`TRELLIS2Runtime` init validates the bundle manifest and the presence
-of all eight required checkpoint files, and nothing loads tensors yet.
+The standalone decoder verifies key, shape and FP16 dtype before the
+strict MLXNN update. Bundle presence validation alone never loads tensors.
 
-## 5. Concurrency and `Sendable` posture, as the code stands
+## 5. Concurrency and Sendable
 
-M0 types are value types (`struct` / `enum`) conforming to `Sendable`,
-with no actors and no shared mutable state. The package builds with
-swift-tools 6.3 defaults. Do not claim complete concurrency checking or
-full `Sendable` conformance beyond what the code actually has; when
-M1+ adds model classes, state their isolation explicitly in this file
-in the same commit.
+Runtime values remain Sendable. SparseStructureStage is stateless.
+Each synchronous decode owns a fresh FLiTo decoder and its MLX arrays.
+Neither escapes to callers or crosses an isolation boundary. Do not cache
+a mutable module across concurrent calls without explicit isolation.
 
 ## 6. Errors
 

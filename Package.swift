@@ -5,7 +5,7 @@ import PackageDescription
 // with O-Voxel / PBR structured latents).
 //
 // Two products, one dependency direction:
-//   TRELLIS2Runtime (library, depends on MLX + MLXNN from mlx-swift)
+//   TRELLIS2Runtime (library, depends on MLX, MLXNN and FLiToRuntime)
 //     <- TRELLIS2CLI (executable, depends on TRELLIS2Runtime only)
 //     <- TRELLIS2RuntimeTests (tests, depend on TRELLIS2Runtime)
 //
@@ -32,6 +32,8 @@ let package = Package(
         // Accept patch updates in the MLX Swift 0.33 series.
         // 0.33.1 is the minimum supported release.
         .package(url: "https://github.com/ml-explore/mlx-swift", "0.33.1"..<"0.34.0"),
+        .package(url: "https://github.com/signalnotnoise/flito-mlx-swift.git",
+                 .upToNextMinor(from: "0.1.1")),
     ],
     targets: [
         .target(
@@ -39,6 +41,7 @@ let package = Package(
             dependencies: [
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "MLXNN", package: "mlx-swift"),
+                .product(name: "FLiToRuntime", package: "flito-mlx-swift"),
             ]
         ),
         .executableTarget(
@@ -47,7 +50,11 @@ let package = Package(
         ),
         .testTarget(
             name: "TRELLIS2RuntimeTests",
-            dependencies: ["TRELLIS2Runtime"]
+            dependencies: [
+                "TRELLIS2Runtime",
+                .product(name: "MLX", package: "mlx-swift"),
+                .product(name: "FLiToRuntime", package: "flito-mlx-swift"),
+            ]
         ),
     ]
 )

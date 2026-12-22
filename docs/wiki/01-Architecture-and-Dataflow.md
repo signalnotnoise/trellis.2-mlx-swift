@@ -3,21 +3,22 @@
 ## Dependency direction
 
 ```
-TRELLIS2Runtime (MLX + MLXNN)  <-  TRELLIS2CLI
+TRELLIS2Runtime (MLX + MLXNN + FLiToRuntime)  <-  TRELLIS2CLI
                                <-  TRELLIS2RuntimeTests
 ```
 
 One direction only. The CLI and the tests depend on the runtime; the
 runtime depends on nothing else in this package.
 
-Inside `TRELLIS2Runtime`, the M0 files split into two layers:
+Inside `TRELLIS2Runtime`, the runtime has three layers:
 
 - **Pure Swift, no MLX** — `TRELLIS2Configuration.swift`,
   `SparseTensor.swift`, `FlowEulerSampler.swift`,
   `PipelineManifest.swift`, `Mesh.swift`. These are testable without a
   GPU and carry every upstream constant.
+- **SparseStructureStage** — uses the FLiTo decoder with TRELLIS integer occupancy extraction.
 - **Facade** — `TRELLIS2Runtime.swift`: validates a bundle and (M1+)
-  will own the model stages. At M0 `generate(imageData:)` throws
+  will own the model stages. During M1 `generate(imageData:)` throws
   `.notYetImplemented(stage: .sparseStructure)`.
 
 ## Upstream dataflow (what M1–M3 will implement)
@@ -78,7 +79,7 @@ Registration is experimental and explicit. The session owns discovery,
 load coalescing, caching and unload. Use the default key options and
 one image with automatic options. MLX3DImageInput.decoded() supplies
 the first raw frame. Pass an upright CGImage for oriented photos.
-Both generation entry points throw at sparse structure in M0.
+Both generation entry points throw at sparse structure during M1.
 
 The adapter packs XYZ positions and triangle indices in source order
 and uses the shared mesh topology check. It omits colors because PBR

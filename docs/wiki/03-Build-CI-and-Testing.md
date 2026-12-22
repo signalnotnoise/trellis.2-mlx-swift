@@ -21,8 +21,8 @@ xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPack
   `xcodebuild test` for the `TRELLIS2-Package` and `TRELLIS2Integration` schemes.
   The provider suite registers with a real MLX3DSession, uses temporary
   empty checkpoints and checks request errors and synthetic geometry.
-  Only the integration package resolves MLX3DRuntime and its built-ins.
-- **docs** — Ubuntu: installs numpy and runs
+  Only the integration package resolves MLX3DRuntime. Both use FLiToRuntime.
+- **docs** — Ubuntu: installs numpy and safetensors and runs
   `python3 -m unittest scripts/test_convert_weights.py`.
 
 CI is the compiler of record. (The M0 scaffold was authored on a Linux
@@ -47,7 +47,10 @@ no weights, no live model:
   stems, bundle check on missing/complete/incomplete bundles, and the
   honest `generate()` stub error.
 
+- `SparseStructureStageTests` — synthetic FP16 decoder load and forward,
+  invalid weights, axis order, threshold and pooling.
+
 Python (`scripts/test_convert_weights.py`): mapping-table integrity,
 agreement with upstream `pipeline.json`, manifest shape, exact
 normalization extraction, bundle writing, safetensors header reading,
-and the honest converter stub.
+decoder layout conversion, failed-write preservation and unsupported keys.

@@ -1,0 +1,76 @@
+import FLiToRuntime
+import Foundation
+import MLX
+import MLXNN
+
+/// Standalone sparse-structure decoding for a single sampled flow latent.
+/// Each call owns its MLX module and releases it after extracting coordinates.
+public enum SparseStructureStage {
+    /// Reads a converted ss_dec_conv3d_16l8_fp16 checkpoint and decodes one
+    /// contiguous [16,16,16,8] XYZ-channel latent into batch-zero coordinates.
+    /// The pipeline selects a 32³ or 64³ grid. Throws TRELLIS2Error for
+    /// invalid input, incompatible weights or nonfinite decoder output.
+    public static func decode(
+        latent: [Float], checkpoint: URL, pipeline: TRELLIS2PipelineType = .default
+    ) throws -> SparseTensor {
+        guard latent.count == 16 * 16 * 16 * 8,
+              latent.allSatisfy({ Float16($0).isFinite }) else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "expected a finite FP16 [16,16,16,8] latent")
+        }
+        let decoder = try load(checkpoint: checkpoint)
+        let input = MLXArray(latent, [1, 16, 16, 16, 8]).asType(.float16)
+        return try coordinates(logits: decoder(input), resolution: pipeline.sparseStructureResolution)
+    }
+
+    static func load(
+        checkpoint: URL, config: SparseStructureDecoderConfiguration = .init()
+    ) throws -> SparseStructureDecoder {
+        guard checkpoint.isFileURL, checkpoint.pathExtension == "safetensors" else {
+            throw TRELLIS2Error.incompatibleWeights(reason: "expected a local safetensors file")
+        }
+        do {
+            let weights = try loadArrays(url: checkpoint, stream: .cpu)
+            let decoder = SparseStructureDecoder(config: config)
+            let expected = decoder.parameters().flattened()
+            guard weights.count == expected.count else {
+                throw TRELLIS2Error.incompatibleWeights(reason: "unexpected decoder tensor count")
+            }
+            for (key, parameter) in expected {
+                guard let tensor = weights[key], tensor.shape == parameter.shape, tensor.dtype == .float16 else {
+                    throw TRELLIS2Error.incompatibleWeights(reason: "expected FP16 \(key) with shape \(parameter.shape)")
+                }
+            }
+            try decoder.update(parameters: ModuleParameters.unflattened(weights),
+                               verify: [.shapeMismatch, .noUnusedKeys, .allModelKeysSet])
+            eval(decoder.parameters())
+            return decoder
+        } catch let error as TRELLIS2Error {
+            throw error
+        } catch {
+            throw TRELLIS2Error.incompatibleWeights(reason: String(describing: error))
+        }
+    }
+
+    static func coordinates(logits: MLXArray, resolution: Int) throws -> SparseTensor {
+        guard logits.shape == [1, 64, 64, 64, 1], resolution == 32 || resolution == 64 else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "expected 64³ logits and a 32³ or 64³ grid")
+        }
+        // TRELLIS keeps spatial axes in source order. Pool positive occupancy
+        // before the single host transfer, with no MLX scalar subscripting.
+        let values = logits.asType(.float32)
+        let occupied = (values .> 0).asType(.float32)
+        let grid = resolution == 64 ? occupied : MaxPool3d(kernelSize: 2, stride: 2)(occupied)
+        let finite = MLX.all(isFinite(values))
+        eval(grid, finite)
+        guard finite.item(Bool.self) else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "nonfinite decoder logits")
+        }
+        var coordinates: [SparseCoordinate] = []
+        for (i, value) in grid.asArray(Float.self).enumerated() where value > 0 {
+            coordinates.append(SparseCoordinate(
+                batch: 0, x: Int32(i / (resolution * resolution)),
+                y: Int32(i / resolution % resolution), z: Int32(i % resolution)))
+        }
+        return SparseTensor(coordinates: coordinates)
+    }
+}

@@ -11,12 +11,8 @@ The bundle layout written here is the compatibility contract decoded by
         weights/
             <upstream stem>.safetensors   # one file per checkpoint
 
-M0 scope: the checkpoint *mapping table* and the manifest / normalization
-writing are real and unit-tested. Actually rewriting tensor payloads is
-stubbed behind :func:`convert_checkpoint_file`, which reads the source
-safetensors header for real and then raises ``NotImplementedError`` —
-tensor transcoding (key remapping, dtype casts, sparse layout changes)
-lands with the M1 model code, where it can be verified against it.
+M1 supports local sparse-structure decoder conversion via --ss-decoder.
+Other payloads remain unsupported. Swift verifies exact model keys and shapes.
 """
 
 from __future__ import annotations
@@ -25,6 +21,7 @@ import argparse
 import json
 import struct
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -162,32 +159,70 @@ def read_safetensors_header(path: Path) -> Dict[str, Any]:
 
     Returns the parsed header dict, whose keys are tensor names mapping to
     ``{"dtype": ..., "shape": [...], "data_offsets": [start, end]}`` plus an
-    optional ``__metadata__`` entry. This part is real; payload transcoding
-    is the stubbed part (see :func:`convert_checkpoint_file`).
+    optional ``__metadata__`` entry.
     """
     with open(path, "rb") as handle:
         raw_length = handle.read(8)
         if len(raw_length) != 8:
             raise ValueError(f"{path}: too small to be a safetensors file")
         (header_length,) = struct.unpack("<Q", raw_length)
+        if header_length > 100_000_000:
+            raise ValueError(f"{path}: oversized safetensors header")
         header = handle.read(header_length)
         if len(header) != header_length:
             raise ValueError(f"{path}: truncated safetensors header")
     return json.loads(header.decode("utf-8"))
 
 
-def convert_checkpoint_file(source: Path, destination: Path) -> None:
-    """Converts one upstream checkpoint into bundle safetensors form.
+def convert_checkpoint_file(source: Path, destination: Path, *, key: str = "") -> None:
+    """Write a channel-last FP16 decoder checkpoint, replacing only on success.
 
-    M0 stub: validates that the source is a readable safetensors file, then
-    raises. Tensor payload conversion lands in M1 with the sparse-structure
-    model it feeds.
+    Model identity comes from the bundle mapping, never a guessed source name.
+    The Swift decoder checks the full architecture when loading the result.
     """
-    read_safetensors_header(source)  # real validation of the input
-    raise NotImplementedError(
-        "tensor payload conversion is not implemented in M0; "
-        f"refusing to copy {source} to {destination} unverified"
-    )
+    if key != "sparse_structure_decoder":
+        raise NotImplementedError(f"unsupported checkpoint: {key or 'unspecified'}")
+    if source.resolve() == destination.resolve():
+        raise ValueError("source and destination must differ")
+
+    import numpy as np
+    from safetensors import safe_open
+    from safetensors.numpy import save_file
+
+    converted = {}
+    with safe_open(source, framework="numpy") as tensors:
+        for raw in tensors.keys():
+            name = raw
+            for prefix in ("ss_decoder.", "decoder."):
+                if name.startswith(prefix):
+                    name = name[len(prefix):]
+                    break
+            if name.startswith("out_layer.0."):
+                name = "out_norm." + name[len("out_layer.0."):]
+            elif name.startswith("out_layer.2."):
+                name = "out_conv." + name[len("out_layer.2."):]
+            if name in converted:
+                raise ValueError(f"duplicate decoder parameter: {name}")
+            if not name.startswith(("input_layer.", "middle_block.", "blocks.", "out_norm.", "out_conv.")):
+                raise ValueError(f"unexpected decoder parameter: {raw}")
+            tensor = tensors.get_tensor(raw)
+            if tensor.dtype not in (np.float16, np.float32) or tensor.ndim not in (1, 5):
+                raise ValueError(f"unsupported decoder tensor: {raw}")
+            if tensor.ndim == 5:
+                tensor = tensor.transpose(0, 2, 3, 4, 1)
+            with np.errstate(over="ignore"):
+                tensor = np.ascontiguousarray(tensor, dtype=np.float16)
+            if not tensor.size or not np.isfinite(tensor).all():
+                raise ValueError(f"empty or nonfinite decoder tensor: {raw}")
+            converted[name] = tensor
+
+    if not converted:
+        raise ValueError("empty decoder checkpoint")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        output = Path(tmp) / "decoder.safetensors"
+        save_file(converted, output, metadata={"format": "mlx"})
+        output.replace(destination)
 
 
 def write_bundle(
@@ -199,8 +234,8 @@ def write_bundle(
     """Writes manifest.json, normalization.json and pipeline.json.
 
     ``checkpoint_files`` maps a checkpoint key to a local source file. When
-    a source is supplied, :func:`convert_checkpoint_file` is invoked (and
-    currently raises ``NotImplementedError``); when it is not, the weights
+    a source is supplied, :func:`convert_checkpoint_file` is invoked.
+    When no source is supplied, the weights
     file is simply absent and the Swift bundle check will report it missing.
     Returns the manifest dict that was written.
     """
@@ -224,7 +259,7 @@ def write_bundle(
 
     for key, source in (checkpoint_files or {}).items():
         entry = checkpoint_for_key(key)
-        convert_checkpoint_file(source, output_dir / bundle_file_for(entry["source_stem"]))
+        convert_checkpoint_file(source, output_dir / bundle_file_for(entry["source_stem"]), key=key)
 
     return manifest
 
@@ -235,6 +270,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="Path to upstream microsoft/TRELLIS.2-4B pipeline.json")
     parser.add_argument("--output", type=Path,
                         help="Bundle output directory")
+    parser.add_argument("--ss-decoder", type=Path, help="Local upstream sparse decoder safetensors")
     parser.add_argument("--list-mapping", action="store_true",
                         help="Print the checkpoint mapping table and exit")
     args = parser.parse_args(argv)
@@ -250,10 +286,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         parser.error("--pipeline-json and --output are required unless --list-mapping is given")
 
     pipeline = load_pipeline_config(args.pipeline_json)
-    manifest = write_bundle(args.output, pipeline, pipeline_source=args.pipeline_json)
-    print(f"Wrote bundle skeleton to {args.output} "
-          f"({len(manifest['models'])} checkpoints declared; "
-          "weights conversion is an M1 stub — see module docstring)")
+    files = {"sparse_structure_decoder": args.ss_decoder} if args.ss_decoder else {}
+    manifest = write_bundle(args.output, pipeline, pipeline_source=args.pipeline_json,
+                            checkpoint_files=files)
+    print(f"Wrote {args.output}: {len(files)} converted, {len(manifest['models'])} declared")
     return 0
 
 

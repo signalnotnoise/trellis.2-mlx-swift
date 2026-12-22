@@ -37,13 +37,24 @@ and 32 finite means and positive scales per normalization block. Weights are nev
 
 ## Conversion status
 
-M0: the mapping table, manifest writing, normalization extraction, and
-safetensors header reading are real and tested. Tensor payload
-conversion is stubbed behind `convert_checkpoint_file`, which validates
-the source header and raises `NotImplementedError`. Payload conversion
-lands in M1 alongside the first model that consumes it, and every load
-then verifies with `[.shapeMismatch, .noUnusedKeys, .allModelKeysSet]`
-(see `docs/CODING-STANDARDS.md` §4).
+Only the sparse decoder payload is supported. The converter accepts FP16
+or FP32, moves Conv3d kernels from OIDHW to ODHWI and maps out_layer.0
+and out_layer.2 to out_norm and out_conv. It rejects key collisions and
+nonfinite FP16 results before replacing the destination. Other payloads
+raise NotImplementedError.
+
+## Standalone decoder
+
+Pass a single flat XYZ-channel latent and the converted file URL to
+`try SparseStructureStage.decode(latent: latent, checkpoint: url, pipeline: .cascade1024)`.
+The latent contains 16 × 16 × 16 × 8 floats. Loading checks exact keys,
+shapes and FP16 dtype before strict MLXNN update. The decoder matches
+[Microsoft's configuration](https://huggingface.co/microsoft/TRELLIS-image-large/blob/main/ckpts/ss_dec_conv3d_16l8_fp16.json).
+Following the [upstream pipeline](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/pipelines/trellis2_image_to_3d.py#L215-L222),
+threshold float32 logits above zero, pool occupied cells for 32³ output
+and retain original spatial axis order. The result is a SparseTensor
+with integer batch-zero coordinates. This entry point bypasses the
+eight-file bundle check. Full checkpoint parity remains unverified.
 
 ## Licenses
 

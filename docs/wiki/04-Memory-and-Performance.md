@@ -15,6 +15,13 @@ quantization is a first-class milestone (M4) rather than an
 afterthought — Alex's stated goal for this port is quantized weights
 that are not as big and run well on MLX.
 
+## Standalone decoder
+
+Each decode loads the FP16 decoder once for that call. The shared FLiTo
+layer normalization uses float32 internally. Occupancy thresholding and
+pooling run in float32 before bulk host readback. Python conversion holds
+the converted decoder arrays in memory until safetensors serialization.
+
 ## Standing rules for M1+
 
 - Keep activations for a stage only as long as the stage needs them;

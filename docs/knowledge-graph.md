@@ -30,6 +30,9 @@ flowchart TD
   ci["ci"]
   run["run-tests-script"]
   docs["docs"]
+  stage["sparse-structure-stage"] --> config
+  stage --> sparse
+  stests --> stage
   sampler --> config
   pipe --> config
   mesh --> sparse
@@ -61,6 +64,7 @@ flowchart TD
 | --- | --- |
 | Package manifest, platforms, mlx-swift pin | `Package.swift` (node `manifest`) |
 | Sampler presets, normalization vectors, typed errors | `Sources/TRELLIS2Runtime/TRELLIS2Configuration.swift` (node `runtime-configuration`) |
+| FLiTo decoder, strict loading and occupancy | `Sources/TRELLIS2Runtime/SparseStructureStage.swift` (node `sparse-structure-stage`) |
 | Sparse coordinates / canonicalization | `Sources/TRELLIS2Runtime/SparseTensor.swift` (node `sparse-tensor`) |
 | Flow-Euler schedule + guidance interval | `Sources/TRELLIS2Runtime/FlowEulerSampler.swift` (node `flow-euler-sampler`) |
 | pipeline.json decoding, bundle manifest + check | `Sources/TRELLIS2Runtime/PipelineManifest.swift` (node `pipeline-manifest`) |
@@ -68,7 +72,7 @@ flowchart TD
 | Facade, bundle-validating init, generate stub | `Sources/TRELLIS2Runtime/TRELLIS2Runtime.swift` (node `runtime-facade`) |
 | Optional MLX3D adapter and tests | `Integrations/MLX3D/` (node `mlx3d-provider`) |
 | CLI behaviour and exit codes | `Sources/TRELLIS2CLI/main.swift` (node `cli`) |
-| Checkpoint mapping + bundle writing | `scripts/convert_weights.py` (node `weight-converter`) |
+| Checkpoint mapping, decoder conversion + bundle writing | `scripts/convert_weights.py` (node `weight-converter`) |
 | Converter tests | `scripts/test_convert_weights.py` (node `converter-tests`) |
 | Swift tests + fixtures | `Tests/TRELLIS2RuntimeTests/` (node `swift-tests`) |
 | CI and SPI configuration | `.github/workflows/ci.yml`, `.spi.yml` (node `ci`) |

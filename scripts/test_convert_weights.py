@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/convert_weights.py (stdlib + numpy only)."""
+"""Unit tests for scripts/convert_weights.py (numpy + safetensors)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+from safetensors.numpy import load_file, save_file
 
 sys.path.insert(0, os.path.dirname(__file__))
 import convert_weights as cw  # noqa: E402
@@ -129,12 +130,51 @@ class SafetensorsHeaderTests(unittest.TestCase):
             self.assertEqual(header["weight"]["shape"], [2, 2])
             self.assertEqual(header["weight"]["dtype"], expected["weight"]["dtype"])
 
-    def test_convert_checkpoint_file_is_an_honest_stub(self):
+    def test_unspecified_checkpoint_still_refuses_unverified_copy(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "synthetic.safetensors"
             self._write_synthetic_safetensors(source)
             with self.assertRaises(NotImplementedError):
                 cw.convert_checkpoint_file(source, Path(tmp) / "out.safetensors")
+
+
+class DecoderConversionTests(unittest.TestCase):
+    def test_decoder_bundle_layout_dtype_and_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.safetensors"
+            kernel = np.arange(48, dtype=np.float32).reshape(2, 3, 2, 2, 2)
+            bias = np.array([1, -2], dtype=np.float16)
+            save_file({"ss_decoder.input_layer.weight": kernel,
+                       "decoder.out_layer.0.bias": bias,
+                       "out_layer.2.weight": kernel}, source)
+            output = Path(tmp) / "bundle"
+            key = "sparse_structure_decoder"
+            cw.write_bundle(output, load_fixture_pipeline(), FIXTURE_PIPELINE, {key: source})
+            converted = load_file(output / cw.bundle_file_for(cw.checkpoint_for_key(key)["source_stem"]))
+            self.assertEqual(set(converted), {"input_layer.weight", "out_norm.bias", "out_conv.weight"})
+            for name in ("input_layer.weight", "out_conv.weight"):
+                self.assertEqual(converted[name].dtype, np.float16)
+                np.testing.assert_array_equal(converted[name], kernel.transpose(0, 2, 3, 4, 1))
+            np.testing.assert_array_equal(converted["out_norm.bias"], bias)
+
+    def test_conversion_failure_preserves_existing_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.safetensors"
+            output = Path(tmp) / "output.safetensors"
+            output.write_bytes(b"original")
+            for tensors in [
+                {"input_layer.bias": np.array([1e9], dtype=np.float32)},
+                {"input_layer.weight": np.zeros((2, 2), dtype=np.float32)},
+                {"out_layer.0.bias": np.zeros(2, dtype=np.float32),
+                 "out_norm.bias": np.ones(2, dtype=np.float32)},
+                {"unknown": np.zeros(2, dtype=np.float32)},
+            ]:
+                save_file(tensors, source)
+                with self.assertRaises(ValueError):
+                    cw.convert_checkpoint_file(source, output, key="sparse_structure_decoder")
+                self.assertEqual(output.read_bytes(), b"original")
+            with self.assertRaises(NotImplementedError):
+                cw.convert_checkpoint_file(source, output, key="sparse_structure_flow_model")
 
 
 if __name__ == "__main__":

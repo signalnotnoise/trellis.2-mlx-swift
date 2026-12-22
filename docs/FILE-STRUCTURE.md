@@ -1,6 +1,6 @@
 # FILE-STRUCTURE — trellis.2-mlx-swift
 
-Canonical map of the tree at M0. One line per meaningful file or
+Canonical map of the tree during M1. One line per meaningful file or
 directory. If a file exists and is not listed here, that is drift —
 fix it in the same commit (zero-drift rule, `AGENTS.md`).
 
@@ -16,7 +16,7 @@ trellis.2-mlx-swift/
 ├── LICENSE                         # MIT, Copyright (c) 2026 Ismael Alex Otero
 ├── NOTICE                          # Upstream attribution; TRELLIS.2 / DINOv3 / RMBG-2.0 licenses separated
 ├── Package.swift                   # Package TRELLIS2: TRELLIS2Runtime + TRELLIS2CLI, mlx-swift 0.33.1..<0.34.0
-├── README.md                       # Overview, honest M0 status, quickstart, licensing
+├── README.md                       # Overview, M1 status, quickstart, licensing
 ├── run_tests.sh                    # xcodebuild test runner (never swift test — metallib rule)
 ├── Integrations/MLX3D/
 │   ├── Package.swift               # Local adapter package targeting MLX3DRuntime 0.5.x
@@ -29,6 +29,7 @@ trellis.2-mlx-swift/
 │   │   ├── FlowEulerSampler.swift       # Pure-Swift rescaled schedule + guidance-interval math
 │   │   ├── PipelineManifest.swift       # pipeline.json decoding, BundleManifest + bundle check (8 ckpts)
 │   │   ├── Mesh.swift                   # Mesh / MeshWithVoxel value types, PBR attribute layout
+│   │   ├── SparseStructureStage.swift  # Strict FLiTo decoder load and occupancy extraction
 │   │   └── TRELLIS2Runtime.swift        # Facade: bundle-validating init, generate() M1+ stub
 │   └── TRELLIS2CLI/
 │       └── main.swift                   # --help, --version, --check-bundle <dir>
@@ -38,15 +39,16 @@ trellis.2-mlx-swift/
 │       ├── TRELLIS2ConfigurationTests.swift  # Presets, raw values, normalization vs fixture
 │       ├── SparseTensorTests.swift      # Canonicalization, dedup, ordering
 │       ├── FlowEulerSamplerTests.swift  # Schedule, warp formula, guidance predicate, Euler step
+│       ├── SparseStructureStageTests.swift # Reduced decoder forward, strict load and pooling
 │       ├── PipelineManifestTests.swift  # Fixture decoding, bundle check, honest stub error
 │       └── Fixtures/
 │           ├── pipeline.json            # Verbatim copy of microsoft/TRELLIS.2-4B pipeline.json
 │           └── normalization.json       # Shape/tex mean+std extracted from pipeline.json
 ├── scripts/
-│   ├── convert_weights.py          # Checkpoint mapping (8), manifest/normalization writing; payload stub
-│   └── test_convert_weights.py     # unittest for the mapping, manifest, header reading, stub
+│   ├── convert_weights.py          # Checkpoint mapping (8), manifest/normalization writing; FP16 decoder conversion
+│   └── test_convert_weights.py     # unittest for the mapping, manifest, header reading, conversion
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D7
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D9
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)

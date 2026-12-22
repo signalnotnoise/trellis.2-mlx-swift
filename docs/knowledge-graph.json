@@ -10,8 +10,8 @@
    "visionOS 1"
   ],
   "notes": [
-   "M0 scaffold (2026-12-22): configuration, pure-Swift sparse/sampler/manifest types, bundle validation, CLI shell, converter mapping. Generation is not implemented; TRELLIS2Runtime.generate throws .notYetImplemented(stage:).",
-   "Dependency direction is one-way into TRELLIS2Runtime; the pure-Swift files have no MLX dependency even though the target links MLX/MLXNN for M1+.",
+   "M1 in progress. Standalone FP16 sparse decoder and converter have synthetic coverage. Image generation remains unavailable.",
+   "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]
  },
@@ -42,7 +42,8 @@
     "flow-euler-sampler",
     "pipeline-manifest",
     "runtime-facade",
-    "swift-tests"
+    "swift-tests",
+    "sparse-structure-stage"
    ]
   },
   {
@@ -57,7 +58,8 @@
    "dependsOn": [],
    "usedBy": [
     "mesh",
-    "swift-tests"
+    "swift-tests",
+    "sparse-structure-stage"
    ]
   },
   {
@@ -191,7 +193,8 @@
     "Tests/TRELLIS2RuntimeTests/FlowEulerSamplerTests.swift",
     "Tests/TRELLIS2RuntimeTests/PipelineManifestTests.swift",
     "Tests/TRELLIS2RuntimeTests/Fixtures/pipeline.json",
-    "Tests/TRELLIS2RuntimeTests/Fixtures/normalization.json"
+    "Tests/TRELLIS2RuntimeTests/Fixtures/normalization.json",
+    "Tests/TRELLIS2RuntimeTests/SparseStructureStageTests.swift"
    ],
    "entryPoints": [
     "Tests/TRELLIS2RuntimeTests/TRELLIS2ConfigurationTests.swift"
@@ -201,7 +204,8 @@
     "sparse-tensor",
     "flow-euler-sampler",
     "pipeline-manifest",
-    "runtime-facade"
+    "runtime-facade",
+    "sparse-structure-stage"
    ],
    "usedBy": [
     "ci",
@@ -288,6 +292,23 @@
    "usedBy": [
     "ci",
     "run-tests-script"
+   ]
+  },
+  {
+   "id": "sparse-structure-stage",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/SparseStructureStage.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/SparseStructureStage.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration",
+    "sparse-tensor"
+   ],
+   "usedBy": [
+    "swift-tests"
    ]
   }
  ]

@@ -319,6 +319,8 @@ public enum TRELLIS2Error: Error, Equatable, Sendable {
     case manifestDecodingFailed(reason: String)
     /// A required checkpoint file is absent from the bundle.
     case missingCheckpoint(stem: String)
+    /// A checkpoint could not be read or did not match the model.
+    case incompatibleWeights(reason: String)
     /// A configuration value is outside its valid range.
     case invalidConfiguration(reason: String)
 }
@@ -336,6 +338,8 @@ extension TRELLIS2Error: CustomStringConvertible {
             return "TRELLIS2 bundle manifest could not be decoded: \(reason)"
         case .missingCheckpoint(let stem):
             return "TRELLIS2 bundle is missing required checkpoint '\(stem)'"
+        case .incompatibleWeights(let reason):
+            return "Incompatible TRELLIS2 checkpoint: \(reason)"
         case .invalidConfiguration(let reason):
             return "Invalid TRELLIS2 configuration: \(reason)"
         }

@@ -4,22 +4,19 @@ Native Swift + MLX port of **Microsoft TRELLIS.2** — the 4B image-to-3D
 model built on the O-Voxel representation and sparse structured latents
 (SLat) with PBR attributes — for Apple Silicon.
 
-## Status: M0 scaffold (generation NOT implemented)
+## Status — M1 in progress
 
-This repository currently contains the package scaffold and the core,
-model-independent types: pipeline configuration with the exact upstream
-sampler presets and SLat normalization vectors, pure-Swift sparse
-coordinates and Flow-Euler schedule math, upstream `pipeline.json`
-decoding, bundle manifest validation, and the CLI shell. **No pipeline
-stage runs yet.** `TRELLIS2Runtime.generate(imageData:)` throws
-`.notYetImplemented(stage:)`. Milestones: M1 sparse structure →
-M2 shape SLat → M3 texture SLat + O-Voxel→GLB decode → M4 quantization
-(see [docs/PLAN.md](docs/PLAN.md)).
+The standalone sparse decoder converts a sampled latent into integer voxel
+coordinates. It reuses FLiToRuntime 0.1.1 and has synthetic test coverage.
+Real checkpoint parity remains unverified. The image conditioner and sparse
+flow are pending. **Image-to-mesh generation is unavailable.** Both runtime
+generation methods throw `.notYetImplemented(stage: .sparseStructure)`.
+See the [milestones](docs/PLAN.md).
 
 ## Experimental MLX3D integration
 
 The [local adapter](Integrations/MLX3D) targets MLX3DRuntime 0.5.x.
-It can register, validate a bundle and route one image to the M0 stub.
+It can register, validate a bundle and route one image to the generation stub.
 Generation remains unavailable. See the [registration example](docs/wiki/01-Architecture-and-Dataflow.md#optional-mlx3d-provider).
 
 ## The upstream pipeline
@@ -47,7 +44,7 @@ Default pipeline type is `1024_cascade`; `512`, `1024`, and
 - macOS 14+, Xcode with Metal Toolchain (or iOS 17+ / visionOS 1+ for
   `TRELLIS2Runtime`)
 - Swift tools `6.3`, `mlx-swift` `0.33.1..<0.34.0`
-- Python 3.10+ with `numpy` for `scripts/convert_weights.py` tests
+- Python 3.10+ with `numpy` and `safetensors>=0.5` for `scripts/convert_weights.py` tests
 
 ## Quickstart
 
@@ -85,14 +82,16 @@ TRELLIS2CLI --check-bundle <bundle_dir>   # validates manifest + all 8 checkpoin
 ### Convert checkpoints
 
 ```bash
+python3 -m pip install numpy "safetensors>=0.5"
 python3 scripts/convert_weights.py --list-mapping
-python3 scripts/convert_weights.py --pipeline-json path/to/pipeline.json --output ./trellis2_bundle
+python3 scripts/convert_weights.py --pipeline-json path/to/pipeline.json \
+  --output ./trellis2_bundle --ss-decoder path/to/ss_dec_conv3d_16l8_fp16.safetensors
 ```
 
-M0 writes the bundle manifest, `normalization.json`, and `pipeline.json`
-copy. Tensor payload conversion is stubbed until M1 (the converter
-raises a clear `NotImplementedError` rather than copying weights
-unverified).
+Omit `--ss-decoder` to write only the manifest and JSON sidecars.
+The decoder is the first of eight checkpoints. The full bundle check
+will still report the other seven missing. For standalone use see
+[decoder input and output](docs/wiki/02-Weights-and-Bundle.md#standalone-decoder).
 
 ## Licensing — read this before using weights
 

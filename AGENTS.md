@@ -8,13 +8,13 @@ before broad searches.
 `trellis.2-mlx-swift` is a Swift package: a native Swift + MLX port of
 Microsoft's **TRELLIS.2** image-to-3D model (O-Voxel representation,
 PBR structured latents) for Apple Silicon. Two products with one
-dependency direction: `TRELLIS2Runtime` (library, depends on `MLX` and
-`MLXNN` from `mlx-swift`) ← `TRELLIS2CLI` (executable). Tests live in
+dependency direction: `TRELLIS2Runtime` (library, depends on MLX, MLXNN and
+FLiToRuntime) ← `TRELLIS2CLI` (executable). Tests live in
 `TRELLIS2RuntimeTests`. Platforms: macOS 14 / iOS 17 / visionOS 1,
 declared once in `Package.swift`. Swift tools 6.3, `mlx-swift`
 `0.33.1..<0.34.0`.
 
-**M0 status (honest):** scaffold + core types only. Configuration,
+**M1 in progress:** standalone sparse decoder with synthetic coverage. Configuration,
 sampler schedule math, sparse coordinates, pipeline/bundle manifest
 decoding, and bundle validation are real and tested. **Generation is not
 implemented** — `TRELLIS2Runtime.generate(imageData:)` throws
@@ -70,8 +70,8 @@ Every runtime file lives in `Sources/TRELLIS2Runtime/`:
   `TRELLIS2Runtime.swift`
 - CLI executable (`--help`, `--version`, `--check-bundle`):
   `Sources/TRELLIS2CLI/main.swift`
-- Weight conversion (mapping table is real; tensor payload conversion
-  is an M1 stub): `scripts/convert_weights.py`
+- Standalone FLiTo decoder and occupancy extraction: `SparseStructureStage.swift`
+- Weight conversion (decoder payload only): `scripts/convert_weights.py`
 
 ## Converter & docs checks
 

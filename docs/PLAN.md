@@ -52,13 +52,13 @@ microsoft/TRELLIS.2-4B pipeline.json)
 
 ## 4. Milestones
 
-- **M0 — Scaffold (this commit).** Package manifest, CI, docs set;
+- **M0 — Scaffold.** Package manifest, CI, docs set;
   configuration + sampler presets + normalization vectors; pure-Swift
   sparse coordinates and Flow-Euler schedule math; `pipeline.json` and
   bundle-manifest decoding; bundle validation; CLI shell; converter
   mapping table + manifest writing (payload conversion stubbed).
   Generation throws `.notYetImplemented(stage:)`.
-- **M1 — Sparse structure.** DINOv3 conditioner + BiRefNet seam,
+- **M1 — Sparse structure (in progress).** DINOv3 conditioner + BiRefNet seam,
   `SparseStructureFlowModel`, `SparseStructureDecoder`, converter
   payload conversion for those checkpoints; end-to-end sparse
   coordinates from an image.
@@ -108,6 +108,11 @@ microsoft/TRELLIS.2-4B pipeline.json)
   pretends to generate a mesh.
 - **D8 (2026-12-22) Provider preparation at M0.** Keep the MLX3DRuntime
   0.5.x adapter in a separate local package. The root product has no
-  dependency on the host or its built-in models. Opt-in registration
+  dependency on the host. Opt-in registration
   exercises request routing before inference exists. Usable generation,
   material export and production integration remain future milestones.
+- **D9 (2026-12-22) Reuse the sparse decoder.** The root package now
+  depends directly on FLiToRuntime 0.1.x for the shared TRELLIS decoder.
+  M1 starts with standalone decoder conversion, strict loading and integer
+  occupancy extraction. Real-weight parity, flow conversion, sampling and
+  conditioning remain pending. D7 still applies to unsupported payloads.
