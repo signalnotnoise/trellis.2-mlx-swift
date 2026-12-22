@@ -34,18 +34,21 @@ package enum SparseStructureDiagnostics {
     }
 
     package static func condition(
-        checkpoint: URL, input: URL, trace: Bool, seed: UInt64 = TRELLIS2Configuration.upstreamDefault.seed
+        checkpoint: URL, input: URL, trace: Bool, seed: UInt64 = TRELLIS2Configuration.upstreamDefault.seed,
+        imageSize: Int = 512
     ) throws -> Data {
-        try condition(checkpoint: checkpoint, input: input, trace: trace, dimensions: .init(), seed: seed)
+        try condition(checkpoint: checkpoint, input: input, trace: trace, dimensions: .init(),
+                      seed: seed, imageSize: imageSize)
     }
 
     static func condition(
         checkpoint: URL, input: URL, trace: Bool, dimensions: DINOv3Conditioner.Dimensions,
-        seed: UInt64 = TRELLIS2Configuration.upstreamDefault.seed
+        seed: UInt64 = TRELLIS2Configuration.upstreamDefault.seed, imageSize: Int = 512
     ) throws -> Data {
         let image = try cutout(input)
         let result = try SparseStructureStage.condition(
-            image: image, checkpoint: checkpoint, dimensions: dimensions, removeBackground: nil)
+            image: image, checkpoint: checkpoint, dimensions: dimensions,
+            imageSize: imageSize, removeBackground: nil)
         var arrays = ["conditioning": result.tokens]
         if trace {
             arrays["pixels"] = result.pixels

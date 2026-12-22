@@ -1,6 +1,6 @@
 # FILE-STRUCTURE — trellis.2-mlx-swift
 
-Canonical map of the tree during M1. One line per meaningful file or
+Canonical map of the tree during M2. One line per meaningful file or
 directory. If a file exists and is not listed here, that is drift —
 fix it in the same commit (zero-drift rule, `AGENTS.md`).
 
@@ -35,9 +35,16 @@ trellis.2-mlx-swift/
 │   │   ├── SparseStructureFlowModel.swift # BF16 transformer, 3D RoPE and strict loading
 │   │   ├── SparseStructureDiagnostics.swift # Direct and staged sparse coordinate exports
 │   │   ├── SparseStructureStage.swift  # Image-to-coordinate pipeline, sampling and decoding
-│   │   └── TRELLIS2Runtime.swift        # Facade: bundle-validating init, generate() M1+ stub
+│   │   ├── SLatFlowModel.swift         # Sparse-coordinate BF16 SLat flow (shape 32ch / tex 64ch)
+│   │   ├── ShapeSLatStage.swift        # Shape SLat sampling and Float32 denormalization
+│   │   ├── ShapeSLatDiagnostics.swift  # Standalone shape SLat safetensors CLI interchange
+│   │   ├── SparseConv3d.swift          # FlexGEMM submanifold 3×3×3 sparse conv and C2S upsampling
+│   │   ├── SparseUnetVaeDecoder.swift  # Direct FP16 sparse U-Net decoder (shape 292 / tex 284)
+│   │   ├── FlexiDualGridDecoder.swift  # Dual-grid post-processing and cascade coord quantization
+│   │   ├── DualGridMeshExtractor.swift # Pure-Swift FDG mesh extraction and manifold hole filling
+│   │   └── TRELLIS2Runtime.swift        # Facade: bundle-validating init + honest stub generate()
 │   └── TRELLIS2CLI/
-│       └── main.swift                   # Help, version, bundle check and sparse stage commands
+│       └── main.swift                   # Help, version, bundle check, sparse and shape SLat diagnostics
 ├── Tests/
 │   └── TRELLIS2RuntimeTests/
 │       ├── FixtureLoader.swift          # Loads Fixtures/ via #filePath
@@ -48,11 +55,18 @@ trellis.2-mlx-swift/
 │       ├── ConditioningImageTests.swift # Alpha handling and reduced image-to-coordinate pass
 │       ├── DINOv3ConditionerTests.swift  # Checkpoint layout, rotary phases and features
 │       ├── SparseStructureFlowModelTests.swift # Header match, reduced flow and rotary tests
+│       ├── SLatFlowModelTests.swift     # Shape/tex header match, sparse RoPE, concat cond, PyTorch ref
+│       ├── ShapeSLatStageTests.swift    # Denorm round-trip, 1024² cond, end-to-end and diagnostics tests
+│       ├── SparseConv3dTests.swift      # Dense 3D conv parity, C2S bit order, mask validation
+│       ├── FlexiDualGridDecoderTests.swift # Header layout, PyTorch decoder parity, cascade quantization
+│       ├── DualGridMeshExtractorTests.swift # FDG PyTorch ref, hole filling, input validation
 │       ├── SparseStructureDiagnosticsTests.swift # Input checks, coordinate and logit export
 │       ├── SparseStructureStageTests.swift # Reduced decoder forward, strict load and pooling
 │       ├── PipelineManifestTests.swift  # Fixture decoding, bundle check, honest stub error
 │       └── Fixtures/
 │           ├── sparse-flow-shapes.json  # Original global and first-block parameter shapes
+│           ├── shape-slat-flow-shapes.json # Upstream shape SLat 512/1024 parameter shapes
+│           ├── shape-decoder-shapes.json   # Upstream shape decoder template parameter shapes
 │           ├── pipeline.json            # Verbatim copy of microsoft/TRELLIS.2-4B pipeline.json
 │           └── normalization.json       # Shape/tex mean+std extracted from pipeline.json
 ├── scripts/
@@ -62,7 +76,7 @@ trellis.2-mlx-swift/
 │   ├── convert_weights.py          # Checkpoint mapping (8), manifest/normalization writing; mixed-precision decoder conversion
 │   └── test_convert_weights.py     # unittest for the mapping, manifest, header reading, conversion
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D21
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D25
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)

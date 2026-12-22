@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 manual validation covers direct and staged coordinate exports with original DINOv3 features, BF16 sampling and sparse decoding. Saved PyTorch states support MLX restart diagnostics. The PyTorch MPS reference promotes tanh-GELU to FP32 and supports --fp32-reference, confirming Swift MLX SparseStructureFlowModel parity and closing the robot seed 43 investigation. Broader image validation and mesh generation remain open.",
+   "M1 manual validation covers direct and staged coordinate exports with original DINOv3 features, BF16 sampling and sparse decoding. Saved PyTorch states support MLX restart diagnostics. The PyTorch MPS reference promotes tanh-GELU to FP32 and supports --fp32-reference, confirming Swift MLX SparseStructureFlowModel parity and closing the robot seed 43 investigation. M2 is complete on synthetic/reduced tests: SLatFlowModel, ShapeSLatStage (including end-to-end cascade orchestration), SparseConv3d, SparseUnetVaeDecoder (shape and texture), FlexiDualGridDecoder, and pure-Swift DualGridMeshExtractor. M3 (texture SLat flow, guided PBR MeshWithVoxel decode, GLB export, and wiring TRELLIS2Runtime.generate) and M4 (quantization) remain open.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]
@@ -45,9 +45,16 @@
     "swift-tests",
     "sparse-structure-stage",
     "sparse-structure-flow",
+    "slat-flow",
+    "shape-slat-stage",
+    "shape-slat-diagnostics",
     "image-conditioning",
     "sparse-diagnostics",
-    "cli"
+    "cli",
+    "sparse-conv3d",
+    "sparse-unet-vae-decoder",
+    "flexi-dual-grid-decoder",
+    "dual-grid-mesh-extractor"
    ]
   },
   {
@@ -64,7 +71,14 @@
     "mesh",
     "swift-tests",
     "sparse-structure-stage",
-    "sparse-diagnostics"
+    "sparse-diagnostics",
+    "slat-flow",
+    "shape-slat-stage",
+    "shape-slat-diagnostics",
+    "sparse-conv3d",
+    "sparse-unet-vae-decoder",
+    "flexi-dual-grid-decoder",
+    "dual-grid-mesh-extractor"
    ]
   },
   {
@@ -82,7 +96,8 @@
    ],
    "usedBy": [
     "swift-tests",
-    "sparse-structure-flow"
+    "sparse-structure-flow",
+    "slat-flow"
    ]
   },
   {
@@ -101,7 +116,8 @@
     "cli",
     "runtime-facade",
     "swift-tests",
-    "weight-converter"
+    "weight-converter",
+    "shape-slat-stage"
    ]
   },
   {
@@ -118,7 +134,10 @@
    ],
    "usedBy": [
     "runtime-facade",
-    "mlx3d-provider"
+    "mlx3d-provider",
+    "dual-grid-mesh-extractor",
+    "shape-slat-stage",
+    "shape-slat-diagnostics"
    ]
   },
   {
@@ -154,6 +173,7 @@
     "runtime-facade",
     "pipeline-manifest",
     "sparse-diagnostics",
+    "shape-slat-diagnostics",
     "runtime-configuration"
    ],
    "usedBy": [
@@ -215,6 +235,13 @@
     "Tests/TRELLIS2RuntimeTests/MLXFlowEulerSamplerTests.swift",
     "Tests/TRELLIS2RuntimeTests/SparseStructureFlowModelTests.swift",
     "Tests/TRELLIS2RuntimeTests/Fixtures/sparse-flow-shapes.json",
+    "Tests/TRELLIS2RuntimeTests/SLatFlowModelTests.swift",
+    "Tests/TRELLIS2RuntimeTests/ShapeSLatStageTests.swift",
+    "Tests/TRELLIS2RuntimeTests/Fixtures/shape-slat-flow-shapes.json",
+    "Tests/TRELLIS2RuntimeTests/SparseConv3dTests.swift",
+    "Tests/TRELLIS2RuntimeTests/FlexiDualGridDecoderTests.swift",
+    "Tests/TRELLIS2RuntimeTests/Fixtures/shape-decoder-shapes.json",
+    "Tests/TRELLIS2RuntimeTests/DualGridMeshExtractorTests.swift",
     "Tests/TRELLIS2RuntimeTests/ConditioningImageTests.swift",
     "Tests/TRELLIS2RuntimeTests/DINOv3ConditionerTests.swift",
     "Tests/TRELLIS2RuntimeTests/SparseStructureDiagnosticsTests.swift"
@@ -230,6 +257,13 @@
     "runtime-facade",
     "sparse-structure-stage",
     "sparse-structure-flow",
+    "slat-flow",
+    "shape-slat-stage",
+    "shape-slat-diagnostics",
+    "sparse-conv3d",
+    "sparse-unet-vae-decoder",
+    "flexi-dual-grid-decoder",
+    "dual-grid-mesh-extractor",
     "image-conditioning",
     "sparse-diagnostics"
    ],
@@ -337,7 +371,8 @@
    ],
    "usedBy": [
     "swift-tests",
-    "sparse-diagnostics"
+    "sparse-diagnostics",
+    "shape-slat-stage"
    ]
   },
   {
@@ -355,6 +390,7 @@
    ],
    "usedBy": [
     "sparse-structure-stage",
+    "slat-flow",
     "swift-tests",
     "sparse-diagnostics"
    ]
@@ -375,6 +411,7 @@
    ],
    "usedBy": [
     "sparse-structure-stage",
+    "shape-slat-stage",
     "swift-tests",
     "sparse-diagnostics"
    ]
@@ -450,6 +487,150 @@
    ],
    "usedBy": [
     "converter-tests"
+   ]
+  },
+  {
+   "id": "slat-flow",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/SLatFlowModel.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/SLatFlowModel.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration",
+    "flow-euler-sampler",
+    "sparse-tensor",
+    "sparse-structure-flow"
+   ],
+   "usedBy": [
+    "shape-slat-stage",
+    "shape-slat-diagnostics",
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "shape-slat-stage",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/ShapeSLatStage.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/ShapeSLatStage.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration",
+    "sparse-tensor",
+    "slat-flow",
+    "image-conditioning",
+    "sparse-structure-stage",
+    "flexi-dual-grid-decoder",
+    "mesh",
+    "pipeline-manifest"
+   ],
+   "usedBy": [
+    "shape-slat-diagnostics",
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "shape-slat-diagnostics",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/ShapeSLatDiagnostics.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/ShapeSLatDiagnostics.swift"
+   ],
+   "dependsOn": [
+    "shape-slat-stage",
+    "slat-flow",
+    "sparse-tensor",
+    "runtime-configuration",
+    "flexi-dual-grid-decoder",
+    "mesh"
+   ],
+   "usedBy": [
+    "cli",
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "sparse-conv3d",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/SparseConv3d.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/SparseConv3d.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration",
+    "sparse-tensor"
+   ],
+   "usedBy": [
+    "sparse-unet-vae-decoder",
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "sparse-unet-vae-decoder",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/SparseUnetVaeDecoder.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/SparseUnetVaeDecoder.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration",
+    "sparse-tensor",
+    "sparse-conv3d"
+   ],
+   "usedBy": [
+    "flexi-dual-grid-decoder",
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "flexi-dual-grid-decoder",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/FlexiDualGridDecoder.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/FlexiDualGridDecoder.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration",
+    "sparse-tensor",
+    "sparse-unet-vae-decoder",
+    "dual-grid-mesh-extractor"
+   ],
+   "usedBy": [
+    "swift-tests",
+    "shape-slat-stage",
+    "shape-slat-diagnostics"
+   ]
+  },
+  {
+   "id": "dual-grid-mesh-extractor",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/DualGridMeshExtractor.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/DualGridMeshExtractor.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration",
+    "sparse-tensor",
+    "mesh"
+   ],
+   "usedBy": [
+    "flexi-dual-grid-decoder",
+    "swift-tests"
    ]
   }
  ]

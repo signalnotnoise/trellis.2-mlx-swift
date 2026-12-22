@@ -76,6 +76,24 @@ Allow space for two traces and temporary serialization buffers. FP32
 mode doubles the model parameter payload. The script runs one mode
 at a time and removes temporary files unless `--output` is supplied.
 
+## Sparse U-Net VAE decoders
+
+`SparseConv3d` avoids allocating a 27× `im2col` matrix by gathering
+active neighbor rows per offset with `take`, multiplying in the loaded
+tensor dtype (FP16 in production), and accumulating cross-offset sums in
+FP32 via `at[].add`. `SparseUnetVaeDecoder` loads original FP16
+`FlexGEMM` weights directly without conversion, evaluates after each
+block and checks `Task.checkCancellation()`, and computes all layer
+norms and the final output projection in FP32. `ShapeSLatStage.generateMesh`
+applies call-local `low_vram` scoping across every stage (DINOv3 loads
+once to emit 512² and optional 1024² tokens; sparse flow, sparse
+decoder, LR SLat flow, upsampling shape decoder, HR SLat flow, and final
+mesh decoder each evaluate and release before the next checkpoint loads).
+`DualGridMeshExtractor` runs in pure Swift after a single bulk host
+readback, and `SparseUnetVaeDecoder.upsample` exits as soon as
+`upsampleTimes` stages finish. Peak memory on full production
+shape/texture decoders remains unmeasured.
+
 ## Standing rules for M1+
 
 - Keep activations for a stage only as long as the stage needs them;

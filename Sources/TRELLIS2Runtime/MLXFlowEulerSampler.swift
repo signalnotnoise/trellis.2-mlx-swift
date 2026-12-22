@@ -9,7 +9,7 @@ enum MLXFlowEulerSampler {
     /// the requested conditioning branch. Its velocity must match the state.
     static func sample(
         noise: MLXArray, parameters p: SamplerParameters,
-        completedSteps: Int = 0, onStep: ((MLXArray) -> Void)? = nil,
+        completedSteps: Int = 0, stdDegreesOfFreedom: Int = 1, onStep: ((MLXArray) -> Void)? = nil,
         model: (MLXArray, MLXArray, Branch) throws -> MLXArray
     ) throws -> MLXArray {
         try p.validate()
@@ -44,7 +44,8 @@ enum MLXFlowEulerSampler {
                 let negative = try predict(.negative)
                 let guided = Float(strength) * positive + Float(1 - strength) * negative
                 if p.guidanceRescale > 0 {
-                    velocity = rescale(state: state, positive: positive, guided: guided, t: t, parameters: p)
+                    velocity = rescale(state: state, positive: positive, guided: guided, t: t,
+                                       parameters: p, ddof: stdDegreesOfFreedom)
                 } else {
                     velocity = guided
                 }
@@ -63,15 +64,16 @@ enum MLXFlowEulerSampler {
     // TRELLIS rescales predicted clean samples independently for each
     // batch item, then converts the blended prediction back to velocity.
     private static func rescale(
-        state: MLXArray, positive: MLXArray, guided: MLXArray, t: Double, parameters p: SamplerParameters
+        state: MLXArray, positive: MLXArray, guided: MLXArray, t: Double,
+        parameters p: SamplerParameters, ddof: Int
     ) -> MLXArray {
         let base = Float(1 - p.sigmaMin) * state
         let scale = Float(p.sigmaMin + (1 - p.sigmaMin) * t)
         let clean = base - scale * guided
         let reference = base - scale * positive
         let axes = 1..<state.ndim
-        let target = MLX.std(reference, axes: axes, keepDims: true, ddof: 1)
-        let current = MLX.std(clean, axes: axes, keepDims: true, ddof: 1)
+        let target = MLX.std(reference, axes: axes, keepDims: true, ddof: ddof)
+        let current = MLX.std(clean, axes: axes, keepDims: true, ddof: ddof)
         let blend = Float(p.guidanceRescale)
         let adjusted = blend * (clean * (target / current)) + (1 - blend) * clean
         return (base - adjusted) / scale

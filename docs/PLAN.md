@@ -58,15 +58,23 @@ microsoft/TRELLIS.2-4B pipeline.json)
   bundle-manifest decoding; bundle validation; CLI shell; converter
   mapping table + manifest writing (payload conversion stubbed).
   Generation throws `.notYetImplemented(stage:)`.
-- **M1 — Sparse structure (in progress).** DINOv3 conditioner + BiRefNet seam,
+- **M1 — Sparse structure (done).** DINOv3 conditioner + BiRefNet seam,
   `SparseStructureFlowModel`, `SparseStructureDecoder`, direct BF16 flow loading,
-  decoder payload conversion and end-to-end sparse
-  coordinates from an image.
-- **M2 — Shape SLat.** Shape flow models (512 + 1024 + cascade),
-  `FlexiDualGridVaeDecoder`, mesh extraction.
-- **M3 — Texture SLat + decode.** Tex flow models, `SparseUnetVaeDecoder`,
-  O-Voxel → GLB export with PBR materials; end-to-end
-  `generate(imageData:)`.
+  decoder payload conversion and end-to-end sparse coordinates from an image
+  validated against production weights and an FP32 reference. The `generate()`
+  facade awaits M2/M3 mesh decoding.
+- **M2 — Shape SLat (done; synthetic/reduced tests).** `SLatFlowModel`,
+  512²/1024² DINOv3 conditioning, `ShapeSLatStage` (including end-to-end
+  `512`/`1024`/`1024_cascade`/`1536_cascade` orchestration and
+  `decode`), `SparseConv3d`, `SparseUnetVaeDecoder`,
+  `FlexiDualGridDecoder`, and pure-Swift `DualGridMeshExtractor` are
+  implemented and tested against independent PyTorch references.
+  Production checkpoint validation remains optional/manual once the
+  shape checkpoints are downloaded. M3 (texture SLat + PBR
+  `MeshWithVoxel` decode) is next.
+- **M3 — Texture SLat + decode.** Tex SLat flow (64ch in, 32ch out),
+  `SparseUnetVaeDecoder` (6ch PBR out), `MeshWithVoxel` assembly,
+  GLB export, and wiring `TRELLIS2Runtime.generate(...)`.
 - **M4 — Quantization.** Quantized weight bundles (Alex's stated goal,
   2026-12-17: quantize TRELLIS.2 weights so they are not as big and can
   run on MLX), memory tuning, Mesquette / MLX3DRuntime integration.
@@ -197,3 +205,49 @@ microsoft/TRELLIS.2-4B pipeline.json)
   matches pure FP32's own 378× sensitivity to a `5e-4` step-1
   perturbation. M1 sparse-flow numerical parity is settled; next
   milestone is M2 (Shape SLat).
+- **D23 (2026-12-22) Direct BF16 SLat flow with full global attention and sparse 3D RoPE.**
+  Verified against upstream `trellis2/models/structured_latent_flow.py`
+  and Hugging Face safetensors headers: both
+  `slat_flow_img2shape_dit_1_3B_{512,1024}_bf16` (and M3's 64-channel
+  `tex_slat_flow_model`) share the exact 640-tensor BF16 transformer
+  layout with `attn_mode='full'` (no `cu_seqlens` or spatial windowing),
+  sparse 3D RoPE over arbitrary `(x, y, z)` coordinates,
+  `VarLenTensor` population-std (`ddof = 0`) CFG rescaling, Float32
+  `SLatNormalization.shape` denormalization, and 512²/1024² DINOv3
+  conditioning. `SLatFlowModel`, `ShapeSLatStage`, and
+  `ShapeSLatDiagnostics` reuse M1's block, attention, and sampler code.
+  `FlexiDualGridVaeDecoder` (sparse 3D submanifold convolutions and
+  upsampling) and dual-grid mesh extraction remain the next M2 slices.
+- **D24 (2026-12-22) Direct FP16 sparse U-Net decoders with active-neighbor convolution.**
+  Verified directly against `shape_dec_next_dc_f16c32_fp16.safetensors`
+  (292 FP16 tensors), `tex_dec_next_dc_f16c32_fp16.safetensors` (284 FP16
+  tensors), `JeffreyXiang/FlexGEMM`, and `sparse_unet_vae.py`: both
+  checkpoints already ship in `[Co, 3, 3, 3, Ci]` FlexGEMM layout and
+  load strictly without weight conversion. `SparseConv3d` uses
+  per-offset `take` gather and `at[].add` scatter-add with FP32
+  cross-offset accumulation to avoid a 27× `im2col` allocation.
+  `SparseChannel2Spatial(2)` uses `dx = subidx & 1`,
+  `dy = (subidx >> 1) & 1`, `dz = (subidx >> 2) & 1` and preserves
+  `(parentIndex, subidx)` ordering. `SparseUnetVaeDecoder` covers both
+  shape (`predSubdiv: true`, 7ch) and texture (`predSubdiv: false`, 6ch,
+  consuming `guideSubdivisions`); `FlexiDualGridDecoder` adds dual-grid
+  post-processing (`voxelMargin = 0.5`) and cascade coordinate
+  quantization with step-down by 128 under `maxNumTokens`. Dual-grid
+  mesh extraction and end-to-end orchestration remain M2.3.
+- **D25 (2026-12-22) Pure-Swift dual-grid mesh extraction and M2 cascade orchestration.**
+  `DualGridMeshExtractor` ports upstream
+  `o_voxel.convert.flexible_dual_grid_to_mesh` and
+  `CuMesh::fill_holes(max_hole_perimeter)` to pure Swift with zero MLX
+  dependency after bulk host readback. Hole filling counts **undirected**
+  edge incidence so interior edges with mixed face winding are never
+  treated as boundary holes, capping simple manifold loops with
+  perimeter `< maxHolePerimeter` via centroid fans aligned to neighboring
+  half-edges. `SparseUnetVaeDecoder.upsample` stops early at
+  `upsampleTimes` to match `sparse_unet_vae.py`.
+  `ShapeSLatStage.generateMesh` orchestrates `512`, `1024`,
+  `1024_cascade`, and `1536_cascade` with strict call-local `low_vram`
+  model scoping and adds `ShapePipelineCheckpoints` plus CLI
+  `--decode-shape-slat` (`fillHoles: false` by default).
+  `TRELLIS2Runtime.generate(...)` stays an honest
+  `.notYetImplemented(stage: .sparseStructure)` stub until M3 adds
+  texture SLat and PBR `MeshWithVoxel`.

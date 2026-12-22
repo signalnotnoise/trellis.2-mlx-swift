@@ -98,6 +98,39 @@ final class MLXFlowEulerSamplerTests: XCTestCase {
         XCTAssertEqual(result.asArray(Float.self).first ?? 0, -1, accuracy: 0.00001)
     }
 
+    func testPopulationStdDegreesOfFreedomMatchesVarLenRescaling() throws {
+        let p = SamplerParameters(steps: 1, guidanceStrength: 2, guidanceRescale: 0.5,
+                                  guidanceInterval: 0...1, rescaleT: 1, sigmaMin: 0.1)
+        let shape = [1, 1, 4]
+        let noiseValues: [Float] = [1, 2, 3, 4]
+        let posValues: [Float] = [2, 1, 0, 3]
+        let negValues: [Float] = [1, 0, -1, 0]
+        let result = try MLXFlowEulerSampler.sample(
+            noise: MLXArray(noiseValues, shape), parameters: p, stdDegreesOfFreedom: 0
+        ) { _, _, branch in
+            MLXArray(branch == .positive ? posValues : negValues, shape)
+        }
+        func popStd(_ xs: [Double]) -> Double {
+            let mean = xs.reduce(0, +) / Double(xs.count)
+            return sqrt(xs.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(xs.count))
+        }
+        let base = noiseValues.map { 0.9 * Double($0) }
+        let ref = zip(base, posValues).map { $0 - Double($1) }
+        let clean = zip(base, zip(posValues, negValues)).map { b, pair in
+            b - (2 * Double(pair.0) - Double(pair.1))
+        }
+        let ratio = popStd(ref) / popStd(clean)
+        let expected = zip(noiseValues, zip(base, clean)).map { x, pair in
+            let adjusted = 0.5 * (pair.1 * ratio) + 0.5 * pair.1
+            return Float(Double(x) - (pair.0 - adjusted))
+        }
+        XCTAssertEqual(result.shape, shape)
+        XCTAssertEqual(result.dtype, .float32)
+        for (actual, want) in zip(result.asArray(Float.self), expected) {
+            XCTAssertEqual(actual, want, accuracy: 0.00001)
+        }
+    }
+
     func testInvalidScheduleShapeAndNonfinitePrediction() {
         let noise = MLXArray.zeros([1, 2])
         var p = SamplerParameters.sparseStructure

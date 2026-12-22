@@ -106,6 +106,26 @@ final class SparseStructureFlowModel: Module {
             sine = sin(phase)
         }
 
+        /// Sparse 3D rotary phases matching upstream `SparseRotaryPositionEmbedder`.
+        /// Coordinates are ordered `(x, y, z)`; trailing unpaired bands use identity rotation.
+        init(coordinates: [SparseCoordinate], headWidth: Int) {
+            let bands = headWidth / 6
+            let frequencies = (0..<bands).map { pow(Float(10000), -Float($0) / Float(bands)) }
+            let pad = headWidth / 2 - 3 * bands
+            var angles: [Float] = []
+            angles.reserveCapacity(coordinates.count * (headWidth / 2))
+            for coord in coordinates {
+                for axis in [coord.x, coord.y, coord.z] {
+                    let value = Float(axis)
+                    for frequency in frequencies { angles.append(value * frequency) }
+                }
+                angles.append(contentsOf: repeatElement(0, count: pad))
+            }
+            let phase = MLXArray(angles, [1, coordinates.count, 1, headWidth / 2])
+            cosine = cos(phase)
+            sine = sin(phase)
+        }
+
         func apply(_ x: MLXArray) -> MLXArray {
             let pairs = x.asType(.float32).reshaped(Array(x.shape.dropLast()) + [-1, 2])
             let (a, b) = pairs.split(axis: -1)
@@ -248,7 +268,7 @@ final class SparseStructureFlowModel: Module {
         return trace
     }
 
-    private static func timeFrequencies() -> MLXArray {
+    static func timeFrequencies() -> MLXArray {
         MLXArray((0..<128).map { pow(Float(10000), -Float($0) / 128) })
     }
 }

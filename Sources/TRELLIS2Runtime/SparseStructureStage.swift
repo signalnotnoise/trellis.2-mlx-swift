@@ -55,9 +55,9 @@ public enum SparseStructureStage {
     // Share the exact preprocessing and unlearned normalization with CLI diagnostics.
     static func condition(
         image: CGImage, checkpoint: URL, dimensions: DINOv3Conditioner.Dimensions,
-        removeBackground: ((CGImage) throws -> CGImage)?
+        imageSize: Int = 512, removeBackground: ((CGImage) throws -> CGImage)?
     ) throws -> (pixels: MLXArray, tokens: MLXArray) {
-        let pixels = try ConditioningImage.prepare(image, removeBackground: removeBackground)
+        let pixels = try ConditioningImage.prepare(image, imageSize: imageSize, removeBackground: removeBackground)
         try Task.checkCancellation()
         let model = DINOv3Conditioner(dimensions)
         try model.load(from: checkpoint)

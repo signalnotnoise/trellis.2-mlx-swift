@@ -37,7 +37,12 @@ struct ConditioningImage {
         stride(from: 3, to: bytes.count, by: 4).allSatisfy { bytes[$0] == 255 }
     }
 
-    static func prepare(_ source: CGImage, removeBackground: ((CGImage) throws -> CGImage)?) throws -> MLXArray {
+    static func prepare(
+        _ source: CGImage, imageSize: Int = 512, removeBackground: ((CGImage) throws -> CGImage)?
+    ) throws -> MLXArray {
+        guard imageSize > 0, imageSize.isMultiple(of: 16) else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "conditioning image size must be a positive multiple of 16")
+        }
         var raster = try ConditioningImage(source)
         if raster.opaque {
             guard let removeBackground else { throw TRELLIS2Error.notYetImplemented(stage: .rembg) }
@@ -60,7 +65,7 @@ struct ConditioningImage {
         }
         let square = try raster.foreground()
         do {
-            let rgb = try FLiToImageProcessor(imageSize: 512, fitMode: .stretch)
+            let rgb = try FLiToImageProcessor(imageSize: imageSize, fitMode: .stretch)
                 .preprocess(cgImage: square).premultipliedRGB
             let mean = MLXArray([Float(0.485), 0.456, 0.406])
             let std = MLXArray([Float(0.229), 0.224, 0.225])

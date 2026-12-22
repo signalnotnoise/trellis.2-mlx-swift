@@ -3,18 +3,20 @@ import TRELLIS2Runtime
 
 private func printUsage() {
     let usage = """
-    TRELLIS2CLI — TRELLIS.2 Swift/MLX image-to-3D runtime (M1 in progress)
+    TRELLIS2CLI — TRELLIS.2 Swift/MLX image-to-3D runtime (M2 complete)
 
     USAGE:
       TRELLIS2CLI --check-bundle <bundle_dir>
       TRELLIS2CLI --sparse-coordinates <dino> <flow> <converted-decoder> <cutout.png> <output.safetensors>
                   [--seed N] [--pipeline 512|1024|1024_cascade|1536_cascade]
-      TRELLIS2CLI --condition-sparse <dino.safetensors> <cutout.png> <inputs.safetensors> [--seed N]
-      TRELLIS2CLI --trace-condition <dino.safetensors> <cutout.png> <trace.safetensors>
+      TRELLIS2CLI --condition-sparse <dino.safetensors> <cutout.png> <inputs.safetensors> [--seed N] [--size 512|1024]
+      TRELLIS2CLI --trace-condition <dino.safetensors> <cutout.png> <trace.safetensors> [--size 512|1024]
       TRELLIS2CLI --sample-sparse <flow.safetensors> <inputs.safetensors> <latent.safetensors> [--resume-after N]
       TRELLIS2CLI --trace-sparse <flow.safetensors> <inputs.safetensors> <trace.safetensors>
       TRELLIS2CLI --trace-blocks[-fp32] <flow.safetensors> <inputs.safetensors> <blocks.safetensors>
       TRELLIS2CLI --decode-sparse <decoder.safetensors> <latent.safetensors> <output.safetensors>
+      TRELLIS2CLI --sample-shape-slat <flow.safetensors> <inputs.safetensors> <slat.safetensors>
+      TRELLIS2CLI --decode-shape-slat <decoder.safetensors> <slat.safetensors> <mesh.safetensors> [--resolution N]
       TRELLIS2CLI --version | --help
 
     OPTIONS:
@@ -26,6 +28,7 @@ private func printUsage() {
       --condition-sparse    Encode an upright transparent cutout and add seeded noise.
       --seed N              Unsigned 64-bit seed for either command (default 42).
       --trace-condition     Export normalized pixels and DINOv3 tokens for comparison.
+      --size 512|1024       DINOv3 conditioning resolution for --condition-sparse or --trace-condition (default 512).
       --sample-sparse       Sample one latent from float32 noise [1,16,16,16,8]
                             and conditioning [1,N,1024] using the sparse preset.
       --resume-after N      Treat noise as the state after step N (1–11) for --sample-sparse.
@@ -34,6 +37,11 @@ private func printUsage() {
       --trace-blocks-fp32   Repeat with BF16 weights promoted to float32 for diagnosis.
       --decode-sparse       Decode one float32 latent [1,16,16,16,8].
                             Write logits and 32/64 grid coordinates to a new file.
+      --sample-shape-slat   Sample and denormalize a 32-channel shape SLat from Int32 coords [N,4],
+                            float32 noise [1,N,32], and conditioning [1,T,1024].
+      --decode-shape-slat   Decode a 32-channel shape SLat (`coords`, `feats`) into FP32 `vertices` [V,3]
+                            and Int32 `faces` [F,3] without hole filling.
+      --resolution N        Positive output voxel resolution for --decode-shape-slat (default 1024).
       --version             Print the TRELLIS2Runtime version.
       --help, -h            Print this help.
 
@@ -79,7 +87,7 @@ case "--version":
     print(TRELLIS2Runtime.version)
     exit(0)
 case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sample-sparse", "--trace-sparse",
-     "--decode-sparse", "--trace-blocks", "--trace-blocks-fp32":
+     "--decode-sparse", "--trace-blocks", "--trace-blocks-fp32", "--sample-shape-slat", "--decode-shape-slat":
     let direct = first == "--sparse-coordinates"
     let pathCount = direct ? 5 : 3
     guard arguments.count > pathCount else {
@@ -88,6 +96,8 @@ case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sampl
     }
     var config = TRELLIS2Configuration.upstreamDefault
     var completedSteps = 0
+    var imageSize = 512
+    var decodeResolution = 1024
     var flags = arguments.dropFirst(pathCount + 1)
     var seen = Set<String>()
     while let flag = flags.popFirst() {
@@ -97,6 +107,12 @@ case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sampl
         }
         if flag == "--seed", direct || first == "--condition-sparse", let seed = UInt64(value) {
             config.seed = seed
+        } else if flag == "--size", first == "--condition-sparse" || first == "--trace-condition",
+                  let size = Int(value), size == 512 || size == 1024 {
+            imageSize = size
+        } else if flag == "--resolution", first == "--decode-shape-slat",
+                  let resolution = Int(value), resolution > 0 {
+            decodeResolution = resolution
         } else if flag == "--resume-after", first == "--sample-sparse", let step = Int(value),
                   (1..<config.sparseStructureSampler.steps).contains(step) {
             completedSteps = step
@@ -127,7 +143,14 @@ case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sampl
                 decoder: URL(fileURLWithPath: arguments[3]), input: input, configuration: config)
         case "--condition-sparse", "--trace-condition":
             data = try SparseStructureDiagnostics.condition(
-                checkpoint: checkpoint, input: input, trace: first == "--trace-condition", seed: config.seed)
+                checkpoint: checkpoint, input: input, trace: first == "--trace-condition",
+                seed: config.seed, imageSize: imageSize)
+        case "--sample-shape-slat":
+            data = try ShapeSLatDiagnostics.sample(checkpoint: checkpoint, input: input)
+        case "--decode-shape-slat":
+            data = try ShapeSLatDiagnostics.decode(
+                checkpoint: checkpoint, input: input, resolution: decodeResolution
+            )
         case "--decode-sparse":
             data = try SparseStructureDiagnostics.decode(checkpoint: checkpoint, input: input)
         case "--trace-blocks", "--trace-blocks-fp32":

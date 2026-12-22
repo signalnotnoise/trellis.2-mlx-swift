@@ -16,10 +16,27 @@ Inside `TRELLIS2Runtime`, the runtime has three layers:
   `SparseTensor.swift`, `FlowEulerSampler.swift`,
   `PipelineManifest.swift`, `Mesh.swift`. These are testable without a
   GPU and carry every upstream constant.
-- **SparseStructureStage** — uses the FLiTo decoder with TRELLIS integer occupancy extraction.
-- **Facade** — `TRELLIS2Runtime.swift`: validates a bundle and (M1+)
-  will own the model stages. During M1 `generate(imageData:)` throws
-  `.notYetImplemented(stage: .sparseStructure)`.
+- **SparseStructureStage / ShapeSLatStage / sparse decoders** —
+  `SparseStructureStage` uses the FLiTo decoder with TRELLIS integer
+  occupancy extraction; `ShapeSLatStage` runs `SLatFlowModel` over
+  canonical batch-zero sparse coordinates and denormalizes the 32-channel
+  latent in float32. `SparseConv3d`, `SparseUnetVaeDecoder`, and
+  `FlexiDualGridDecoder` decode sparse latents directly from original
+  FP16 `FlexGEMM`-layout checkpoints using per-offset `take` and
+  `at[].add` accumulation, `SparseChannel2Spatial(2)` bit ordering
+  (`dx = subidx & 1`, `dy = (subidx >> 1) & 1`, `dz = (subidx >> 2) & 1`),
+  dual-grid field splitting (`vertices`, `intersected`, `quadLerp`), and
+  cascade coordinate quantization. `DualGridMeshExtractor` converts those
+  fields into a `Mesh` in pure Swift (zero MLX dependency) and optionally
+  closes small simple manifold boundary loops via undirected edge
+  incidence; `ShapeSLatStage.generateMesh` orchestrates `512`, `1024`,
+  `1024_cascade`, and `1536_cascade` end-to-end with call-local
+  `low_vram` scoping. Texture SLat flow, guided PBR `MeshWithVoxel`
+  decode, GLB export, and wiring `TRELLIS2Runtime.generate(...)` remain
+  M3 work.
+- **Facade** — `TRELLIS2Runtime.swift`: validates a bundle and throws
+  `.notYetImplemented(stage:)` from `generate(imageData:)` until M3
+  connects texture SLat and PBR `MeshWithVoxel` assembly.
 
 ## Upstream dataflow (what M1–M3 will implement)
 
@@ -50,15 +67,14 @@ Core Graphics high-quality resizing through FLiTo produces 512² pixels.
 This differs from [upstream Pillow Lanczos](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/pipelines/trellis2_image_to_3d.py)
 and pixel parity has not been established.
 
-After ImageNet normalization, DINOv3 embeds 32 × 32 patches with a
-class token and four register tokens. The 24 attention blocks rotate
+After ImageNet normalization, DINOv3 embeds 32 × 32 patches at 512²
+(1,029 tokens) or 64 × 64 patches at 1024² (4,101 tokens), each prefixed
+with a class token and four register tokens. The 24 attention blocks rotate
 only patch positions. The [TRELLIS extractor](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/modules/image_feature_extractor.py)
-uses non-affine final LayerNorm on all 1,029 tokens. These 1024-wide
-features go directly into the existing sparse flow sampler. The CLI and
-image-to-coordinate API share preprocessing and feature extraction.
-The direct command calls SparseStructureStage.coordinates with the selected
-pipeline and seed. The staged CLI exports either the normalized pixels for independent encoder
-comparison or explicit noise for replaying the flow sampler.
+uses non-affine final LayerNorm on all tokens. These 1024-wide features
+feed both the sparse structure flow (512²) and the shape SLat flows
+(512² or 1024²). The CLI accepts `--size 512|1024` on `--condition-sparse`
+and `--trace-condition`.
 
 ## Samplers
 
@@ -84,12 +100,17 @@ Normalization runs in
 float32. Velocity returns to the sampler in XYZ-channel order. See the
 [upstream model](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/models/sparse_structure_flow.py).
 
-Note the architectural boundary between M1 and later stages: M1's
-`SparseStructureFlowModel` operates on a **dense** 16³ = 4,096 grid with
-standard 4D global attention (no `cu_seqlens` or spatial windowing).
-M2/M3 SLat flow models (`structured_latent_flow.py`) operate on
-variable-length sparse voxel sequences and will require single-batch
-global reshaping or masked/per-window sparse attention.
+Note on attention across stages (verified in upstream
+`structured_latent_flow.py`): M1's `SparseStructureFlowModel` operates on
+a dense 16³ = 4,096 grid, and M2/M3's `SLatFlowModel` operates on
+variable-length active voxel lists (`[1, N, C]`), **both** using
+`attn_mode='full'` across all 30 blocks — single-batch `(1, H, N, D)`
+global SDPA with 3D RoPE and no `cu_seqlens` or spatial windowing.
+`SLatFlowModel` uses population std (`ddof = 0`) during CFG rescaling
+to match upstream `VarLenTensor.std`, while the dense sparse-structure
+sampler keeps sample std (`ddof = 1`). Sparse 3D submanifold convolutions
+and upsampling belong to the M2/M3 VAE decoders
+(`FlexiDualGridVaeDecoder` and `SparseUnetVaeDecoder`).
 
 ## Sparse stage diagnostics
 
@@ -162,10 +183,10 @@ func prepare(bundleURL: URL) async throws -> (MLX3DSession, MLX3DProviderKey) {
 ```
 
 Registration is experimental and explicit. The session owns discovery,
-load coalescing, caching and unload. Use the default key options and
-one image with automatic options. MLX3DImageInput.decoded() supplies
-the first raw frame. Pass an upright CGImage for oriented photos.
-Both generation entry points throw at sparse structure during M1.
+load coalescing, caching and unload. Use default key options, no
+auxiliary URLs and one image with automatic options.
+MLX3DImageInput.decoded() supplies the first raw frame. Pass an upright
+CGImage for oriented photos.
 
 The adapter packs XYZ positions and triangle indices in source order
 and uses the shared mesh topology check. It omits colors because PBR

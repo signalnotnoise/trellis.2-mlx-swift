@@ -38,6 +38,44 @@ flowchart TD
   stage --> flow["sparse-structure-flow"]
   flow --> sampler
   flow --> config
+  slat["slat-flow"] --> flow
+  slat --> sampler
+  slat --> sparse
+  slat --> config
+  shapestage["shape-slat-stage"] --> slat
+  shapestage --> stage
+  shapestage --> vision
+  shapestage --> sparse
+  shapestage --> config
+  shapediag["shape-slat-diagnostics"] --> shapestage
+  shapediag --> slat
+  shapediag --> sparse
+  shapediag --> config
+  sconv["sparse-conv3d"] --> sparse
+  sconv --> config
+  svae["sparse-unet-vae-decoder"] --> sconv
+  svae --> sparse
+  svae --> config
+  fdg["flexi-dual-grid-decoder"] --> svae
+  fdg --> sparse
+  fdg --> config
+  fdg --> meshx["dual-grid-mesh-extractor"]
+  meshx --> sparse
+  meshx --> config
+  meshx --> mesh
+  shapestage --> fdg
+  shapestage --> mesh
+  shapestage --> pipe
+  shapediag --> fdg
+  shapediag --> mesh
+  stests --> sconv
+  stests --> svae
+  stests --> fdg
+  stests --> meshx
+  cli --> shapediag
+  stests --> slat
+  stests --> shapestage
+  stests --> shapediag
   stests --> flow
   stests --> stage
   sampler --> config
@@ -91,6 +129,13 @@ flowchart TD
 | Alpha preparation and DINOv3 | `ConditioningImage.swift` and `DINOv3Conditioner.swift` (node `image-conditioning`) |
 | BF16 flow and 3D rotary attention | `Sources/TRELLIS2Runtime/SparseStructureFlowModel.swift` (node `sparse-structure-flow`) |
 | Mixed-precision FLiTo decoder, strict loading and occupancy | `Sources/TRELLIS2Runtime/SparseStructureStage.swift` (node `sparse-structure-stage`) |
+| Sparse-coordinate BF16 SLat flow (shape 32ch / texture 64ch) and sparse 3D RoPE | `Sources/TRELLIS2Runtime/SLatFlowModel.swift` (node `slat-flow`) |
+| Shape SLat sampling and Float32 denormalization | `Sources/TRELLIS2Runtime/ShapeSLatStage.swift` (node `shape-slat-stage`) |
+| Standalone shape SLat safetensors CLI interchange | `Sources/TRELLIS2Runtime/ShapeSLatDiagnostics.swift` (node `shape-slat-diagnostics`) |
+| Submanifold 3×3×3 sparse conv and channel-to-spatial upsampling | `Sources/TRELLIS2Runtime/SparseConv3d.swift` (node `sparse-conv3d`) |
+| Direct FP16 sparse U-Net VAE decoder (shape and texture) | `Sources/TRELLIS2Runtime/SparseUnetVaeDecoder.swift` (node `sparse-unet-vae-decoder`) |
+| FlexiDualGrid post-processing and cascade coordinate quantization | `Sources/TRELLIS2Runtime/FlexiDualGridDecoder.swift` (node `flexi-dual-grid-decoder`) |
+| Pure-Swift flexible dual-grid mesh extraction and manifold hole filling | `Sources/TRELLIS2Runtime/DualGridMeshExtractor.swift` (node `dual-grid-mesh-extractor`) |
 | Sparse coordinates / canonicalization | `Sources/TRELLIS2Runtime/SparseTensor.swift` (node `sparse-tensor`) |
 | Flow-Euler schedule, dense MLX sampling and guidance | `Sources/TRELLIS2Runtime/FlowEulerSampler.swift` and `MLXFlowEulerSampler.swift` (node `flow-euler-sampler`) |
 | pipeline.json decoding, bundle manifest + check | `Sources/TRELLIS2Runtime/PipelineManifest.swift` (node `pipeline-manifest`) |

@@ -51,6 +51,14 @@ and out_layer.2 to out_norm and out_conv. It rejects key collisions and
 nonfinite results before replacing the destination. Other payloads
 raise NotImplementedError.
 
+Both `shape_dec_next_dc_f16c32_fp16.safetensors` (292 FP16 tensors) and
+`tex_dec_next_dc_f16c32_fp16.safetensors` (284 FP16 tensors) already ship
+in `FlexGEMM` `[Co, 3, 3, 3, Ci]` layout and load directly through
+`SparseUnetVaeDecoder.load(from:)` with zero weight conversion required.
+Strict loading verifies exact key translation (`from_latent`,
+`output_layer`, `blocks.<i>.<j>.*`, and `to_subdiv` on shape), FP16
+dtype, exact shapes, and no unexpected keys.
+
 ## Image to coordinates
 
 For an upright transparent CGImage, provide three local safetensors files.
@@ -95,6 +103,35 @@ computed from the validated feature length. The 512-pixel input uses
 1,029 tokens. The [manual flow comparison](03-Build-CI-and-Testing.md#manual-flow-comparison)
 accepts the same CLI input file via `--inputs`.
 
+## Standalone shape SLat flow
+
+Supply an original local BF16
+`slat_flow_img2shape_dit_1_3B_512_bf16.safetensors` or
+`slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors` checkpoint. Both
+share the exact 640-tensor layout (32 channels in/out, 1536 width,
+30 blocks, `attn_mode='full'`) and load directly without conversion.
+`SLatFlowModel` also defines the 64-channel input layout for M3 texture
+SLat via `concatConditioning`.
+
+```swift
+let shapeSLat = try ShapeSLatStage.sample(
+    coordinates: voxels, noise: noise, conditioning: tokens, checkpoint: shapeFlowURL)
+```
+
+For end-to-end image conditioning at 512² or 1024², call the image
+overload with `conditioningResolution: 512` (for the 512 model) or
+`1024` (for the 1024 model). The stage samples in float32 using
+population-std (`ddof = 0`) CFG rescaling and returns a `SparseTensor`
+with denormalized 32-channel features (`slat * std + mean`).
+
+To decode a shape SLat to a `Mesh` or run the full M2 pipeline (`512`,
+`1024`, `1024_cascade`, or `1536_cascade`), use
+`ShapeSLatStage.decode(shapeSLat:checkpoint:resolution:fillHoles:maxHolePerimeter:)`
+or `ShapeSLatStage.generateMesh(image:checkpoints:configuration:)`.
+`ShapePipelineCheckpoints(bundleURL:conditioner:)` resolves the five
+shape-stage checkpoints from a validated bundle while keeping DINOv3
+outside the bundle.
+
 ## Standalone decoder
 
 Pass a single flat XYZ-channel latent and the converted file URL to
@@ -119,12 +156,14 @@ batch, X, Y, Z, channel for dense grids.
 | Command | Checkpoint | Inputs | Output tensors |
 | --- | --- | --- | --- |
 | `--sparse-coordinates` | Local DINOv3, original BF16 flow, converted decoder | Upright transparent cutout, first frame | One Int32 tensor `coords_32` or `coords_64` [N,4] |
-| `--condition-sparse` | Local DINOv3 | Upright transparent cutout, first frame | FP32 `conditioning` [1,1029,1024] and seeded MLX `noise` [1,16,16,16,8] |
-| `--trace-condition` | Local DINOv3 | Same cutout | Same tokens and normalized FP32 `pixels` [1,512,512,3] |
+| `--condition-sparse` | Local DINOv3 | Upright transparent cutout, first frame (`--size 512\|1024`) | FP32 `conditioning` [1,1029,1024] (512) or [1,4101,1024] (1024) and seeded MLX `noise` [1,16,16,16,8] |
+| `--trace-condition` | Local DINOv3 | Same cutout (`--size 512\|1024`) | Same tokens and normalized FP32 `pixels` [1,512,512,3] or [1,1024,1024,3] |
 | `--sample-sparse` | Original BF16 flow | `noise` [1,16,16,16,8] and `conditioning` [1,N,1024] | FP32 `latent` [1,16,16,16,8] |
 | `--trace-sparse` | Original BF16 flow | Same as `--sample-sparse` | FP32 `states` [12,1,16,16,16,8] in step order |
 | `--trace-blocks` and `--trace-blocks-fp32` | Original BF16 flow | Same keys as sampling, with step 11 state in `noise` | FP32 activations and velocity |
 | `--decode-sparse` | Converted decoder | `latent` [1,16,16,16,8] | FP32 `logits` [1,64,64,64,1], Int32 `coords_32` and `coords_64` [N,4] |
+| `--sample-shape-slat` | Original BF16 shape SLat flow (512 or 1024) | Canonical batch-zero Int32 `coords` [N,4], FP32 `noise` [1,N,32], and `conditioning` [1,T,1024] | Canonical Int32 `coords` [N,4] and denormalized FP32 `feats` [N,32] |
+| `--decode-shape-slat` | Original FP16 shape decoder | Canonical batch-zero Int32 `coords` [N,4] and FP32 `feats` [N,32] (`--resolution N`, default 1024) | FP32 `vertices` [V,3] and Int32 `faces` [F,3] without hole filling |
 
 Append `--seed N` to `--condition-sparse` or `--sparse-coordinates` to override
 the default UInt64 seed 42. Both use the same MLX random key and noise

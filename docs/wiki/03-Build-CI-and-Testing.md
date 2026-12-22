@@ -59,6 +59,36 @@ no weights, no live model:
   NumPy reference with a root mean square error limit of 0.06.
 - `SparseStructureStageTests` — mixed and legacy FP16 decoder load and forward,
   invalid weights, axis order, threshold and pooling.
+- `SLatFlowModelTests` — upstream `shape-slat-flow-shapes.json` 640-tensor
+  match (plus 64ch texture layout), sparse 3D RoPE equivalence against the
+  dense 16³ grid and arbitrary coordinates, reduced 4-step shape SLat
+  sampling against an independent PyTorch reference (`ddof = 0`),
+  `concatConditioning` for texture flow dimensions, and strict weight/input
+  rejection.
+- `ShapeSLatStageTests` — float32 `denormalize`/`normalize` round-trip,
+  1024² DINOv3 conditioning and size validation, end-to-end reduced image
+  to shape SLat at 512² and 1024², end-to-end `generateMesh` across
+  `512`, `1024`, `1024_cascade`, and `1536_cascade` (including token-budget
+  step-down, determinism, and `ShapePipelineCheckpoints` bundle lookup),
+  `ShapeSLatStage.decode`, and `ShapeSLatDiagnostics` sample/decode
+  round-trips plus non-canonical/duplicate/batch-nonzero coordinate rejection.
+- `SparseConv3dTests` — submanifold 3×3×3 sparse convolution against an
+  exact dense 3D reference (FP16 and FP32 accumulation), empty neighbor
+  handling, `SparseChannel2Spatial(2)` bit ordering and feature gather,
+  and invalid/empty subdivision mask rejection.
+- `FlexiDualGridDecoderTests` — `shape-decoder-shapes.json` expansion to
+  292 shape / 284 texture tensor keys, reduced shape decoder parity
+  against an independent PyTorch reference (exact 14 coordinates and
+  `[14, 7]` FP32 output), dual-grid post-processing, `decodeMesh()`
+  equivalence, `upsample()` early stop, texture `guideSubdivisions`
+  consumption, cascade coordinate quantization and token-budget
+  step-down, and strict weight/input validation.
+- `DualGridMeshExtractorTests` — exact 9-voxel / 12-triangle match
+  against upstream `o_voxel.convert.flexible_dual_grid_to_mesh`,
+  normal-alignment fallback (`splitWeights: nil`), empty input,
+  undirected-incidence manifold hole filling (closing small holes,
+  preserving large holes, ignoring mixed-winding interior edges), and
+  input validation.
 
 Python (`scripts/test_convert_weights.py`): mapping-table integrity,
 agreement with upstream `pipeline.json`, manifest shape, exact
