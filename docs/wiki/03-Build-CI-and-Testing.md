@@ -218,3 +218,43 @@ compared with the original saved PyTorch trajectory and shared decoder.
 These are single-seed synthetic measurements. The earlier trajectory
 tables describe the pre-promotion baseline. Use a newly sampled trace
 to investigate the current trajectory.
+
+### Compare two sampler builds
+
+Pass a second Xcode-built CLI via `--baseline-cli` to compare earlier
+sampling behavior against the same reference. Both executables must
+support `--sample-sparse`. Use separate build directories so the two
+paths still refer to different executables.
+
+```bash
+for seed in 42 43 44; do
+  python3 scripts/compare_sparse_flow.py \
+    --cli /path/to/current/TRELLIS2CLI --baseline-cli /path/to/previous/TRELLIS2CLI \
+    --source /path/to/ss_flow_img_dit_1_3B_64_bf16.safetensors \
+    --decoder /path/to/ss_dec_conv3d_16l8_fp16.safetensors \
+    --zero-conditioning --seed "$seed" --output "/tmp/trellis-pair-$seed"
+done
+```
+
+Each run generates one noise and conditioning file and runs one independent
+PyTorch trajectory. The baseline only samples the final latent, even when
+tracing the current build. The report adds `baseline` for latent metrics
+and `shared_mlx_decoder.baseline` for the optional grid metrics. The
+current CLI decodes all latents using a single converted checkpoint.
+
+Local comparison on M3 Max with PyTorch MPS 2.11.0 and zero conditioning.
+The baseline is the BF16 GELU sampler and the current build promotes GELU
+to FP32. Seed 42 was used to select the change. Seeds 43 and 44 compare
+`476dc47` and `8de98b2` with MLX Swift 0.33.1 and FLiTo 0.1.1.
+Both builds received identical arrays for each seed.
+
+| Seed | Baseline RMSE | Current RMSE | Baseline 32³ IoU | Current 32³ IoU | Baseline 64³ IoU | Current 64³ IoU |
+| --- | --- | --- | --- | --- | --- | --- |
+| 42 | 0.072442 | 0.024601 | 0.926866 | 0.977467 | 0.899968 | 0.969877 |
+| 43 | 0.082741 | 0.075452 | 0.942025 | 0.949442 | 0.922673 | 0.932275 |
+| 44 | 0.019130 | 0.020973 | 0.986952 | 0.974813 | 0.974359 | 0.964748 |
+
+At 64³, disagreements fell from 1,061 to 930 on seed 43 and rose from
+115 to 158 on seed 44. The unweighted mean IoU for the two new seeds
+was 94.85% for both builds. The seed 42 improvement did not consistently
+generalize. Synthetic zero tokens do not exercise real image guidance.

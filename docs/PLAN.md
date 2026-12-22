@@ -152,3 +152,9 @@ microsoft/TRELLIS.2-4B pipeline.json)
   then round to the backbone dtype before the contraction. Keep original
   BF16 weights and projections. The seed 42 zero-token run improved at
   both grid resolutions. Real-image and multi-seed validation remain open.
+- **D17 (2026-12-22) Compare sampler builds on shared inputs.** Keep
+  the FP32 GELU calculation pending broader evidence. On the two new
+  zero-conditioning seeds, 64³ IoU improved for 43 and regressed for
+  44, leaving their mean effectively unchanged. Report seed 42 separately
+  because it informed the precision change. Validate real conditioning
+  before drawing conclusions about image quality.

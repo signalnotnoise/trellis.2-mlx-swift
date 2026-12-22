@@ -170,7 +170,11 @@ def decode_both(args, root, *, include_replay=False):
     convert_checkpoint_file(args.decoder, decoder, key="sparse_structure_decoder")
     try:
         grids = {}
-        labels = ("mlx", "torch", "replay") if include_replay else ("mlx", "torch")
+        labels = ["mlx", "torch"]
+        if include_replay:
+            labels.append("replay")
+        if args.baseline_cli:
+            labels.append("baseline")
         for label in labels:
             path = root / f"{label}-grids.safetensors"
             subprocess.run([args.cli.resolve(), "--decode-sparse", decoder,
@@ -179,9 +183,19 @@ def decode_both(args, root, *, include_replay=False):
         result = compare_grids(grids["torch"]["logits"], grids["mlx"])
         if include_replay:
             result["last_step_replay"] = compare_grids(grids["replay"]["logits"], grids["mlx"])
+        if args.baseline_cli:
+            result["baseline"] = compare_grids(grids["torch"]["logits"], grids["baseline"])
         return result
     finally:
         decoder.unlink(missing_ok=True)
+
+
+def sample_baseline(args, root):
+    """Use the same input file and original weights for the comparison build."""
+    output = root / "baseline.safetensors"
+    subprocess.run([args.baseline_cli.resolve(), "--sample-sparse", args.source,
+                    root / "inputs.safetensors", output], stdout=subprocess.DEVNULL, check=True)
+    return load_file(output)["latent"]
 
 
 def run(args, root):
@@ -216,6 +230,8 @@ def run(args, root):
         "seed": args.seed, "zero_conditioning": args.zero_conditioning,
     }
     report["mlx_seconds"] = elapsed
+    if args.baseline_cli:
+        report["baseline"] = metrics(expected, sample_baseline(args, root))
     if args.decoder:
         report["shared_mlx_decoder"] = decode_both(args, root, include_replay=args.replay_mlx)
     print(json.dumps(report, indent=2))
@@ -269,6 +285,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--cli", required=True, type=Path)
+    parser.add_argument("--baseline-cli", type=Path,
+                        help="Compare an earlier sampler on identical inputs using the current decoder")
     parser.add_argument("--decoder", type=Path, help="Original decoder checkpoint to compare occupancy")
     parser.add_argument("--trace", action="store_true", help="Compare all 12 post-step states")
     parser.add_argument("--replay-mlx", action="store_true",
@@ -284,7 +302,7 @@ def main():
     args.trace = args.trace or args.replay_mlx
     if args.inputs and args.zero_conditioning:
         parser.error("--zero-conditioning cannot override --inputs")
-    if args.blocks_from and (args.trace or args.zero_conditioning or args.decoder):
+    if args.blocks_from and (args.trace or args.zero_conditioning or args.decoder or args.baseline_cli):
         parser.error("--blocks-from uses a saved trajectory and cannot sample or decode")
     operation = compare_blocks if args.blocks_from else run
     if args.output:

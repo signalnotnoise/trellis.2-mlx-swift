@@ -246,6 +246,45 @@ class SparseFlowMetricTests(unittest.TestCase):
                 np.testing.assert_array_equal(latent, states[-1])
             np.testing.assert_array_equal(load_file(root / "torch-replay.safetensors")["states"], replay)
 
+    def test_baseline_reuses_inputs_reference_and_current_decoder(self):
+        current, old = Path("current").resolve(), Path("old").resolve()
+        samples = []
+        decodes = []
+        reference = np.ones(flow.SHAPE, dtype=np.float32)
+
+        def invoke(command, **kwargs):
+            cli, operation, checkpoint, data, output = command
+            if operation == "--sample-sparse":
+                samples.append((cli, checkpoint, data))
+                save_file({"latent": reference * (2 if cli == current else 4)}, output)
+                return
+            self.assertEqual(operation, "--decode-sparse")
+            decodes.append((cli, checkpoint))
+            occupied = data.stem != "baseline"
+            logits = np.zeros((1, 64, 64, 64, 1), dtype=np.float32)
+            logits.flat[0] = int(occupied)
+            coords = np.zeros((int(occupied), 4), dtype=np.int32)
+            save_file({"logits": logits, "coords_32": coords, "coords_64": coords.copy()}, output)
+
+        argv = ["compare_sparse_flow.py", "--source", "flow.safetensors", "--cli", "current",
+                "--baseline-cli", "old", "--decoder", "decoder.safetensors", "--zero-conditioning"]
+        with patch.object(sys, "argv", argv), patch.object(flow.subprocess, "run", invoke), \
+                patch.object(flow, "convert_checkpoint_file") as convert, \
+                patch.object(flow, "reference", return_value=reference) as predict, \
+                patch("builtins.print") as output:
+            flow.main()
+        predict.assert_called_once()
+        convert.assert_called_once()
+        self.assertEqual([entry[0] for entry in samples], [current, old])
+        self.assertEqual(samples[0][1:], samples[1][1:])
+        self.assertEqual(decodes, [(current, convert.call_args.args[1])] * 3)
+        report = json.loads(output.call_args.args[0])
+        self.assertEqual(report["rmse"], 1)
+        self.assertEqual(report["baseline"]["rmse"], 3)
+        grids = report["shared_mlx_decoder"]
+        self.assertEqual(grids["64"]["iou"], 1)
+        self.assertEqual(grids["baseline"]["64"]["iou"], 0)
+
     def test_block_probe_uses_step_eleven_and_preserves_conditioning(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
