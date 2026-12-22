@@ -75,7 +75,8 @@ Every runtime file lives in `Sources/TRELLIS2Runtime/`:
 - Sparse flow transformer and direct BF16 loading: `SparseStructureFlowModel.swift`
 - Sampling from image tokens and standalone FLiTo decoding: `SparseStructureStage.swift`
 - Local safetensors diagnostics: `SparseStructureDiagnostics.swift` and
-  `scripts/compare_sparse_decoder.py` (optional manual comparison only)
+  `scripts/compare_sparse_decoder.py`, `scripts/compare_sparse_flow.py`
+  (optional manual comparisons only)
 - Weight conversion (decoder payload only): `scripts/convert_weights.py`
 
 ## Converter & docs checks

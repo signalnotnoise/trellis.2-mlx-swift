@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 production decoder compared on synthetic latents. Full-weight image conditioning, flow and mesh generation remain pending.",
+   "M1 production flow and decoder exercised with synthetic inputs. Flow parity, full-weight image conditioning and mesh generation remain pending.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]
@@ -155,7 +155,8 @@
    ],
    "usedBy": [
     "ci",
-    "decoder-comparison"
+    "decoder-comparison",
+    "flow-comparison"
    ]
   },
   {
@@ -172,7 +173,8 @@
    ],
    "usedBy": [
     "converter-tests",
-    "decoder-comparison"
+    "decoder-comparison",
+    "flow-comparison"
    ]
   },
   {
@@ -186,7 +188,8 @@
    ],
    "dependsOn": [
     "weight-converter",
-    "decoder-comparison"
+    "decoder-comparison",
+    "flow-comparison"
    ],
    "usedBy": [
     "ci"
@@ -399,6 +402,25 @@
    "dependsOn": [
     "cli",
     "weight-converter"
+   ],
+   "usedBy": [
+    "converter-tests",
+    "flow-comparison"
+   ]
+  },
+  {
+   "id": "flow-comparison",
+   "kind": "module",
+   "modules": [
+    "scripts/compare_sparse_flow.py"
+   ],
+   "entryPoints": [
+    "scripts/compare_sparse_flow.py"
+   ],
+   "dependsOn": [
+    "cli",
+    "weight-converter",
+    "decoder-comparison"
    ],
    "usedBy": [
     "converter-tests"

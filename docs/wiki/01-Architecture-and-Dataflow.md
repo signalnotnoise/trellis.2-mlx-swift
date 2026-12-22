@@ -84,7 +84,10 @@ The CLI calls the same sampler, decoder forward and occupancy extraction
 as SparseStructureStage. It accepts precomputed inputs and exports both
 occupancy grids from a single decoder evaluation. The optional reference
 script reads the original tensors in PyTorch and compares against the
-Swift CLI using the same latent.
+Swift CLI using the same latent. For sparse flow the reference runs
+the 12-step schedule on PyTorch MPS, starting with the same noise and
+conditioning as the CLI. Optionally, one converted MLX decoder processes
+both latents so the grid comparison isolates differences from sampling.
 
 ## Normalization
 

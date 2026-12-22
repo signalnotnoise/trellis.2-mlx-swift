@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Manual TRELLIS.2 sparse flow comparison, using local weights and PyTorch MPS.
+
+Run outside CI. The optional output directory must be new. Both backends
+receive identical float32 noise and image features, with zero negative tokens.
+"""
+
+import argparse
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+import numpy as np
+from safetensors.numpy import load_file, save_file
+
+from compare_sparse_decoder import compare as compare_grids
+from convert_weights import convert_checkpoint_file
+
+
+SHAPE = (1, 16, 16, 16, 8)
+
+
+def inputs(seed, *, zero_conditioning=False):
+    """Match the feature shape and per-token normalization of DINOv3 ViT-L/16."""
+    rng = np.random.default_rng(seed)
+    noise = rng.standard_normal(SHAPE, dtype=np.float32)
+    if zero_conditioning:
+        return {"noise": noise, "conditioning": np.zeros((1, 1029, 1024), dtype=np.float32)}
+    features = rng.standard_normal((1, 1029, 1024), dtype=np.float32)
+    features -= features.mean(axis=-1, keepdims=True)
+    features /= np.sqrt(features.var(axis=-1, keepdims=True) + 1e-5)
+    return {"noise": noise, "conditioning": features}
+
+
+def metrics(reference, actual):
+    for array in (reference, actual):
+        if array.shape != SHAPE or array.dtype != np.float32 or not np.isfinite(array).all():
+            raise ValueError("expected finite FP32 latent [1,16,16,16,8]")
+    a, b = (x.flatten().astype(np.float64) for x in (reference, actual))
+    difference = a - b
+    denominator = np.linalg.norm(a) * np.linalg.norm(b)
+    return {
+        "rmse": float(np.sqrt(np.mean(difference ** 2))),
+        "max_abs": float(np.abs(difference).max()),
+        "cosine": float(np.dot(a, b) / denominator) if denominator else None,
+    }
+
+
+def reference(source, batch):
+    """Independent PyTorch implementation of the 12-step sparse preset."""
+    import torch
+    import torch.nn.functional as F
+    from safetensors.torch import load_file as load_torch
+
+    weights = load_torch(source, device="cpu")
+    if len(weights) != 640 or any(t.dtype != torch.bfloat16 for t in weights.values()):
+        raise ValueError("expected 640 BF16 sparse flow parameters")
+    # Upstream keeps time, input and output projections in float32.
+    weights = {k: v.to("mps", dtype=torch.bfloat16 if k.startswith("blocks.") else torch.float32)
+               for k, v in weights.items()}
+    grid = torch.cartesian_prod(*[torch.arange(16)] * 3).float()
+    inv = 10000 ** (-torch.arange(21).float() / 21)
+    angles = F.pad((grid[..., None] * inv).flatten(1), (0, 1))[:, None, :]
+    cos, sin = angles.cos().to("mps"), angles.sin().to("mps")
+    frequencies = torch.exp(-math.log(10000) * torch.arange(128).float() / 128).to("mps")
+
+    def linear(x, name):
+        return F.linear(x, weights[name + ".weight"], weights[name + ".bias"])
+
+    def attention(x, name, context=None):
+        def normalize(tensor, key):
+            t = tensor.reshape(1, -1, 12, 128)
+            scale = weights[name + "." + key + "_rms_norm.gamma"].float()
+            t = (F.normalize(t.float(), dim=-1) * scale * math.sqrt(128)).bfloat16()
+            if context is None:
+                real, imag = t.float().reshape(1, -1, 12, 64, 2).unbind(-1)
+                t = torch.stack((real * cos - imag * sin, real * sin + imag * cos), -1)
+                t = t.flatten(-2).bfloat16()
+            return t.transpose(1, 2)
+
+        if context is None:
+            q, k, v = linear(x, name + ".to_qkv").chunk(3, -1)
+        else:
+            q = linear(x, name + ".to_q")
+            k, v = linear(context, name + ".to_kv").chunk(2, -1)
+        v = v.reshape(1, -1, 12, 128).transpose(1, 2)
+        result = F.scaled_dot_product_attention(normalize(q, "q"), normalize(k, "k"), v)
+        return linear(result.transpose(1, 2).reshape_as(x), name + ".to_out")
+
+    def predict(state, t, context):
+        phase = float(1000 * t) * frequencies
+        time_input = torch.cat((phase.cos(), phase.sin()))[None]
+        time_hidden = linear(F.silu(linear(time_input, "t_embedder.mlp.0")), "t_embedder.mlp.2")
+        modulation = linear(F.silu(time_hidden), "adaLN_modulation.1").bfloat16()
+        x = linear(state.reshape(1, -1, 8), "input_layer").bfloat16()
+        for i in range(30):
+            prefix = f"blocks.{i}."
+            mod = modulation + weights[prefix + "modulation"]
+            shift, scale, gate, shift_ff, scale_ff, gate_ff = mod[:, None].chunk(6, -1)
+            h = F.layer_norm(x.float(), (1536,), eps=1e-6).bfloat16()
+            x = x + gate * attention(h * (1 + scale) + shift, prefix + "self_attn")
+            h = F.layer_norm(x.float(), (1536,), weights[prefix + "norm2.weight"].float(),
+                             weights[prefix + "norm2.bias"].float(), eps=1e-6)
+            x = x + attention(h.bfloat16(), prefix + "cross_attn", context)
+            h = F.layer_norm(x.float(), (1536,), eps=1e-6).bfloat16()
+            h = linear(h * (1 + scale_ff) + shift_ff, prefix + "mlp.mlp.0")
+            x = x + gate_ff * linear(F.gelu(h, approximate="tanh"), prefix + "mlp.mlp.2")
+        return linear(F.layer_norm(x.float(), (1536,)), "out_layer").reshape(SHAPE)
+
+    with torch.inference_mode():
+        x = torch.from_numpy(batch["noise"]).to("mps")
+        tokens = torch.from_numpy(batch["conditioning"]).to("mps", dtype=torch.bfloat16)
+        blank = torch.zeros_like(tokens)
+        steps = np.linspace(1, 0, 13)
+        steps = 5 * steps / (1 + 4 * steps)
+        for index, (t, prev) in enumerate(zip(steps, steps[1:])):
+            positive = predict(x, t, tokens)
+            velocity = positive
+            if t >= 0.6:
+                guided = 7.5 * positive - 6.5 * predict(x, t, blank)
+                base, scale = (1 - 1e-5) * x, float(1e-5 + (1 - 1e-5) * t)
+                clean = base - scale * guided
+                ratio = (base - scale * positive).std() / clean.std()
+                velocity = (base - (0.7 * (clean * ratio) + 0.3 * clean)) / scale
+            x = x - float(t - prev) * velocity
+            torch.mps.synchronize()
+            print(f"PyTorch step {index + 1}/12", file=sys.stderr, flush=True)
+        return x.cpu().numpy()
+
+
+def decode_both(args, root):
+    """Use the same MLX decoder on both latents to isolate sampling differences."""
+    decoder = root / "converted.safetensors"
+    convert_checkpoint_file(args.decoder, decoder, key="sparse_structure_decoder")
+    try:
+        grids = {}
+        for label in ("mlx", "torch"):
+            path = root / f"{label}-grids.safetensors"
+            subprocess.run([args.cli.resolve(), "--decode-sparse", decoder,
+                            root / f"{label}.safetensors", path], check=True, stdout=subprocess.DEVNULL)
+            grids[label] = load_file(path)
+        return compare_grids(grids["torch"]["logits"], grids["mlx"])
+    finally:
+        decoder.unlink(missing_ok=True)
+
+
+def run(args, root):
+    batch = load_file(args.inputs) if args.inputs else inputs(args.seed, zero_conditioning=args.zero_conditioning)
+    data, output = root / "inputs.safetensors", root / "mlx.safetensors"
+    save_file(batch, data)
+    start = time.monotonic()
+    subprocess.run([args.cli.resolve(), "--sample-sparse", args.source, data, output],
+                   stdout=subprocess.DEVNULL, check=True)
+    elapsed = time.monotonic() - start
+    print(f"MLX sampling finished in {elapsed:.2f}s", file=sys.stderr, flush=True)
+    actual = load_file(output)["latent"]
+    expected = reference(args.source, batch)
+    report = metrics(expected, actual)
+    save_file({"latent": expected}, root / "torch.safetensors")
+    report["input"] = str(args.inputs) if args.inputs else {
+        "seed": args.seed, "zero_conditioning": args.zero_conditioning,
+    }
+    report["mlx_seconds"] = elapsed
+    if args.decoder:
+        report["shared_mlx_decoder"] = decode_both(args, root)
+    print(json.dumps(report, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", required=True, type=Path)
+    parser.add_argument("--cli", required=True, type=Path)
+    parser.add_argument("--decoder", type=Path, help="Original decoder checkpoint to compare occupancy")
+    parser.add_argument("--output", type=Path, help="New directory for inputs and both latents")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--inputs", type=Path, help="Use an existing sparse flow input file")
+    group.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--zero-conditioning", action="store_true",
+                        help="Use zero tokens with seeded noise for an unconditional comparison")
+    args = parser.parse_args()
+    if args.inputs and args.zero_conditioning:
+        parser.error("--zero-conditioning cannot override --inputs")
+    if args.output:
+        args.output.mkdir(parents=True)
+        run(args, args.output)
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            run(args, Path(tmp))
+
+
+if __name__ == "__main__":
+    main()

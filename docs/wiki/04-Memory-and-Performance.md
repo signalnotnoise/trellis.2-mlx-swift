@@ -40,6 +40,11 @@ one model and builds one set of XYZ rotary tables for all steps. The
 standalone API returns host floats so the flow can be released before
 decoder loading. Peak memory with real weights remains unmeasured.
 
+One local Debug CLI invocation on an M3 Max took 43.12 seconds for the
+production BF16 checkpoint and 1,029 synthetic tokens (seed 42). This
+wall time includes process startup, weight loading, all 12 steps and
+latent export. It excludes conditioning, decoding and the PyTorch run.
+
 ## Dense flow sampler
 
 Schedule values are computed on demand. State and velocities accumulate

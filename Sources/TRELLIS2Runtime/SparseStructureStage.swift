@@ -73,18 +73,23 @@ public enum SparseStructureStage {
         parameters: SamplerParameters = .sparseStructure
     ) throws -> [Float] {
         try parameters.validate()
+        let inputs = try flowInputs(noise: noise, conditioning: conditioning)
+        try Task.checkCancellation()
+        let flow = SparseStructureFlowModel()
+        try flow.load(from: checkpoint)
+        let latent = try flow.sample(noise: inputs.noise, context: inputs.context, parameters: parameters)
+        return latent.asArray(Float.self)
+    }
+
+    static func flowInputs(noise: [Float], conditioning: [Float]) throws -> (noise: MLXArray, context: MLXArray) {
         guard noise.count == 16 * 16 * 16 * 8, noise.allSatisfy(\.isFinite),
               !conditioning.isEmpty, conditioning.count.isMultiple(of: 1024),
               conditioning.allSatisfy(\.isFinite) else {
             throw TRELLIS2Error.invalidConfiguration(reason: "expected finite flow noise and 1024-wide image tokens")
         }
-        try Task.checkCancellation()
-        let flow = SparseStructureFlowModel()
-        try flow.load(from: checkpoint)
-        let latent = try flow.sample(noise: MLXArray(noise, [1, 16, 16, 16, 8]),
-                                     context: MLXArray(conditioning, [1, -1, 1024]),
-                                     parameters: parameters)
-        return latent.asArray(Float.self)
+        // MLXArray's host initializer requires concrete dimensions.
+        let tokenCount = conditioning.count / 1024
+        return (MLXArray(noise, [1, 16, 16, 16, 8]), MLXArray(conditioning, [1, tokenCount, 1024]))
     }
 
     /// Reads a converted ss_dec_conv3d_16l8_fp16 checkpoint and decodes one

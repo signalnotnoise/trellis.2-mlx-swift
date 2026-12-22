@@ -135,3 +135,10 @@ microsoft/TRELLIS.2-4B pipeline.json)
   with the original decoder checkpoint measured high occupancy overlap
   on synthetic latents. Automated tests use synthetic fixtures only.
   Full-weight flow, DINOv3 and real-image validation remain open.
+- **D14 (2026-12-22) Exercise production sparse flow.** Compute the
+  concrete token count before constructing MLX arrays. Run the original
+  BF16 checkpoint with shared FP32 inputs in Swift and PyTorch MPS.
+  Compare the final latents and decode both through one implementation.
+  Random normalized tokens yielded empty grids. Use zero tokens as a
+  second diagnostic with nonempty occupancy. Both inputs are synthetic.
+  Flow parity and real-image validation with DINOv3 remain open.

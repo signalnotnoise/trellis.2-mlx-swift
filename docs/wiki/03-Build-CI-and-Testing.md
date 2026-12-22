@@ -25,9 +25,7 @@ xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPack
 - **docs** — Ubuntu: installs numpy and safetensors and runs
   `python3 -m unittest scripts/test_convert_weights.py`.
 
-CI is the compiler of record. (The M0 scaffold was authored on a Linux
-VM with no Swift toolchain; the Swift suite is unverified until the
-first CI run or a Studio build.)
+CI is the compiler of record. Local Xcode runs also exercise Metal.
 
 ## Tests
 
@@ -98,3 +96,42 @@ real-image quality or equivalence to upstream CUDA kernels.
 | 42 | 0.05085 | 0.58348 | 0 | 1.000000 | 8 | 0.999381 |
 | 43 | 0.05063 | 0.50043 | 4 | 0.998906 | 10 | 0.999231 |
 | 44 | 0.04946 | 0.45797 | 1 | 0.999680 | 9 | 0.999157 |
+
+## Manual flow comparison
+
+Use PyTorch with MPS and BF16 support, NumPy, safetensors and the
+Xcode-built CLI. The [original flow checkpoint](https://huggingface.co/microsoft/TRELLIS.2-4B/blob/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors)
+matched SHA-256 `ca01377c485bec418076d38ee80166d32dc776d744f2553b835cba1e97a7abf6`.
+
+```bash
+python3 scripts/compare_sparse_flow.py --cli /path/to/TRELLIS2CLI \
+  --source /path/to/ss_flow_img_dit_1_3B_64_bf16.safetensors \
+  --decoder /path/to/ss_dec_conv3d_16l8_fp16.safetensors \
+  --seed 42 --output /tmp/trellis-flow-run
+```
+
+The CLI and a PyTorch implementation of the [sparse transformer](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/models/sparse_structure_flow.py)
+run the 12-step preset from identical FP32 noise and 1,029 normalized
+synthetic tokens. Replace `--seed` with `--inputs FILE` to replay a saved
+input. The optional `--output` directory must be new. Omit it for temporary
+storage. With `--decoder`, the same MLX decoder processes both latents
+to isolate sampler differences. Empty unions have undefined IoU.
+The script reports measurements without a pass threshold.
+
+Local runs on M3 Max with Xcode 27.0 beta, MLX Swift 0.33.1 and PyTorch
+2.11.0 on 2026-12-22 used seed 42. For the second run, add `--zero-conditioning`
+and choose a new output directory. This keeps the noise fixed and sets
+both conditioning branches to zero.
+
+| Tokens | Latent RMSE | Max absolute error | Cosine | 32³ differences | 32³ IoU | 64³ differences | 64³ IoU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Random | 0.02263 | 1.44876 | 0.90888 | 0 | undefined | 0 | undefined |
+| Zero | 0.07244 | 2.26315 | 0.97713 | 98 | 0.92687 | 619 | 0.89997 |
+
+Random tokens yielded empty grids on both backends. With zero tokens,
+the MLX sampler yielded 6,017 occupied voxels at 64³ and PyTorch yielded
+5,740. As a separate control, passing the same zero-conditioned MLX
+latent to the CPU and MLX decoders gave one disagreement at each
+resolution (IoU 0.99924 at 32³ and 0.99983 at 64³). The larger difference
+arises when sampling independently. Its cause remains open. Neither
+experiment measures real-image quality.

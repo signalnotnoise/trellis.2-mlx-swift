@@ -85,6 +85,19 @@ final class SparseStructureFlowModelTests: XCTestCase {
         XCTAssertThrowsError(try model.load(from: url))
     }
 
+    func testHostInputsUseConcreteTokenCounts() throws {
+        let noise = [Float](repeating: 0, count: 16 * 16 * 16 * 8)
+        for count in [1, 1029] {
+            var tokens = [Float](repeating: 0, count: count * 1024)
+            tokens[0] = 0.5
+            tokens[tokens.count - 1] = -1
+            let inputs = try SparseStructureStage.flowInputs(noise: noise, conditioning: tokens)
+            XCTAssertEqual(inputs.noise.shape, [1, 16, 16, 16, 8])
+            XCTAssertEqual(inputs.context.shape, [1, count, 1024])
+            XCTAssertEqual(inputs.context.asArray(Float.self), tokens)
+        }
+    }
+
     func testMalformedTokensRejectedBeforeLoading() {
         XCTAssertThrowsError(try SparseStructureStage.sample(
             noise: Array(repeating: 0, count: 32768), conditioning: [1],

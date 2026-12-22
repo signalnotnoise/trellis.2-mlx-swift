@@ -15,6 +15,7 @@ import numpy as np
 from safetensors.numpy import load_file, save_file
 
 sys.path.insert(0, os.path.dirname(__file__))
+import compare_sparse_flow as flow  # noqa: E402
 import compare_sparse_decoder as diagnostic  # noqa: E402
 import convert_weights as cw  # noqa: E402
 
@@ -185,6 +186,37 @@ class DecoderConversionTests(unittest.TestCase):
                 self.assertEqual(output.read_bytes(), b"original")
             with self.assertRaises(NotImplementedError):
                 cw.convert_checkpoint_file(source, output, key="sparse_structure_flow_model")
+
+
+class SparseFlowMetricTests(unittest.TestCase):
+    def test_reproducible_normalized_inputs(self):
+        first = flow.inputs(42)
+        second = flow.inputs(42)
+        self.assertEqual(first["noise"].shape, (1, 16, 16, 16, 8))
+        tokens = first["conditioning"]
+        self.assertEqual(tokens.shape, (1, 1029, 1024))
+        for key in ("conditioning", "noise"):
+            self.assertEqual(first[key].dtype, np.float32)
+            np.testing.assert_array_equal(first[key], second[key])
+        np.testing.assert_allclose(tokens.mean(axis=-1), 0, atol=1e-6)
+        np.testing.assert_allclose(tokens.std(axis=-1), 1, atol=1e-5)
+
+    def test_zero_conditioning_preserves_seeded_noise(self):
+        baseline = flow.inputs(42)
+        blank = flow.inputs(42, zero_conditioning=True)
+        np.testing.assert_array_equal(blank["noise"], baseline["noise"])
+        np.testing.assert_array_equal(blank["conditioning"], np.zeros_like(baseline["conditioning"]))
+
+    def test_metrics_distinguish_scale_direction_and_invalid_data(self):
+        a = np.ones(flow.SHAPE, dtype=np.float32)
+        report = flow.metrics(a, -2 * a)
+        self.assertEqual(report["rmse"], 3)
+        self.assertEqual(report["max_abs"], 3)
+        self.assertAlmostEqual(report["cosine"], -1)
+        self.assertIsNone(flow.metrics(a, a * 0)["cosine"])
+        for bad in (a.ravel(), a.astype(np.float16), a * np.nan):
+            with self.assertRaises(ValueError):
+                flow.metrics(a, bad)
 
 
 class DecoderMetricTests(unittest.TestCase):

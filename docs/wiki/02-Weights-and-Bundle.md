@@ -89,7 +89,10 @@ let coordinates = try SparseStructureStage.decode(
 Use 32,768 finite float32 noise values in [16,16,16,8] XYZ-channel order
 and flattened [tokenCount,1024] DINOv3 features for one image. The caller
 supplies both arrays. The default 12-step sparse schedule is deterministic
-for fixed inputs. Full-size checkpoint numerical parity is still pending.
+for fixed inputs. The host initializer requires a concrete token count,
+computed from the validated feature length. The 512-pixel input uses
+1,029 tokens. The [manual flow comparison](03-Build-CI-and-Testing.md#manual-flow-comparison)
+accepts the same CLI input file via `--inputs`.
 
 ## Standalone decoder
 

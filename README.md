@@ -16,8 +16,9 @@ decoder preserves the [original mixed precision](docs/wiki/02-Weights-and-Bundle
 The [image-to-coordinate API](docs/wiki/02-Weights-and-Bundle.md#image-to-coordinates)
 combines DINOv3, sparse flow and decoding. It requires separately supplied
 local weights and a foreground cutout callback for opaque images. The [production decoder comparison](docs/wiki/03-Build-CI-and-Testing.md#manual-decoder-comparison)
-uses synthetic latents. Full-weight flow, DINOv3 and image-to-coordinate
-quality remain unverified.
+uses synthetic latents. The [production flow comparison](docs/wiki/03-Build-CI-and-Testing.md#manual-flow-comparison)
+runs all 12 steps with synthetic tokens. Numerical agreement, gated DINOv3
+weights and real-image quality remain open.
 
 **Image-to-mesh generation is unavailable.** Both runtime
 generation methods throw `.notYetImplemented(stage: .sparseStructure)`.
