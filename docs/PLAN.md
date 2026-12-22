@@ -72,9 +72,14 @@ microsoft/TRELLIS.2-4B pipeline.json)
   Production checkpoint validation remains optional/manual once the
   shape checkpoints are downloaded. M3 (texture SLat + PBR
   `MeshWithVoxel` decode) is next.
-- **M3 — Texture SLat + decode.** Tex SLat flow (64ch in, 32ch out),
-  `SparseUnetVaeDecoder` (6ch PBR out), `MeshWithVoxel` assembly,
-  GLB export, and wiring `TRELLIS2Runtime.generate(...)`.
+- **M3 — Texture SLat + decode (done; synthetic/reduced tests).**
+  `TextureSLatStage`, `TextureSLatDiagnostics`, pure-Swift
+  `SparseVoxelSampler`, pure-Swift `GLBExporter` (vertex PBR and baked
+  PNG atlas modes), wired `TRELLIS2Runtime.generate(...)`,
+  `TRELLIS2Provider` external DINOv3 `auxiliaryURLs` support, and CLI
+  `--export-glb` / `--generate` are implemented and verified (including
+  Python `trimesh` GLB parsing). Full-weight production validation for
+  shape/texture checkpoints remains optional/manual once downloaded.
 - **M4 — Quantization.** Quantized weight bundles (Alex's stated goal,
   2026-12-17: quantize TRELLIS.2 weights so they are not as big and can
   run on MLX), memory tuning, Mesquette / MLX3DRuntime integration.
@@ -251,3 +256,37 @@ microsoft/TRELLIS.2-4B pipeline.json)
   `TRELLIS2Runtime.generate(...)` stays an honest
   `.notYetImplemented(stage: .sparseStructure)` stub until M3 adds
   texture SLat and PBR `MeshWithVoxel`.
+- **D26 (2026-12-22) Texture SLat 64ch conditioning, guided PBR decode, and sparse voxel sampling.**
+  Verified against Hugging Face safetensors headers for
+  `slat_flow_imgshape2tex_dit_1_3B_{512,1024}_bf16` (640 BF16 tensors,
+  `input_layer.weight: [1536, 64]`, `out_layer.weight: [32, 1536]`),
+  `tex_dec_next_dc_f16c32_fp16.json`, `o_voxel/postprocess.py`, and
+  `FlexGEMM` `grid_sample.cu`: `TextureSLatStage` reuses
+  `ShapeSLatStage.runConditioningAndShape(...)`, normalizes shape SLat
+  with `SLatNormalization.shape` as the 32-channel `concatConditioning`
+  input, denormalizes texture SLat with `SLatNormalization.tex`, and
+  decodes `SparseUnetVaeDecoder(.texture)` with shape decoder
+  `guideSubdivisions` scaled by `raw * 0.5 + 0.5` into `MeshWithVoxel`
+  (`origin = [-0.5, -0.5, -0.5]`, `voxelSize = 1 / resolution`,
+  `voxelShape = [1, 6, res, res, res]`). `SparseVoxelSampler` ports
+  `grid_sample.cu` (`floor(q - 0.5)` trilinear blend renormalized over
+  occupied neighbors, plus `nearest`) in pure Swift with `MeshWithVoxel`
+  convenience queries. CLI adds `--sample-tex-slat` and
+  `--decode-tex-slat`. `GLBExporter` and wiring
+  `TRELLIS2Runtime.generate(...)` remain M3.2.
+- **D27 (2026-12-22) Pure-Swift PBR GLB export and end-to-end runtime wiring.**
+  `GLBExporter` writes deterministic glTF 2.0 binary (`.glb`) files
+  with zero MLX dependency using CoreGraphics/ImageIO for PNG encoding.
+  It defaults to right-handed Y-up conversion `(x, y, z) -> (x, z, -y)`
+  and supports both `.vertexColors` (IEC 61966-2-1 sRGB→linear `COLOR_0`
+  plus mean metallic/roughness factors, zero vertex duplication) and
+  `.bakedTextures(textureSize:)` (one triangle per square cell with
+  closed right-triangle simplex projection for exact gutter dilation,
+  straight unpremultiplied `baseColorTexture` PNG, and
+  `metallicRoughnessTexture` PNG packed `[0, roughness, metallic, 255]`).
+  `TRELLIS2Runtime` accepts optional external `conditionerURL` and
+  delegates `generate(imageData:)` / `generate(image:)` to
+  `TextureSLatStage.generate(...)`; `TRELLIS2Provider` maps
+  `key.auxiliaryURLs.first` to `conditionerURL` (rejecting `> 1`
+  auxiliary URLs). CLI adds `--export-glb` and `--generate`. M4
+  (quantization, memory tuning, and full-weight benchmarks) is next.

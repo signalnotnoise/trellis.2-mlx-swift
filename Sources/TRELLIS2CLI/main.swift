@@ -3,7 +3,7 @@ import TRELLIS2Runtime
 
 private func printUsage() {
     let usage = """
-    TRELLIS2CLI — TRELLIS.2 Swift/MLX image-to-3D runtime (M2 complete)
+    TRELLIS2CLI — TRELLIS.2 Swift/MLX image-to-3D runtime (M3 complete)
 
     USAGE:
       TRELLIS2CLI --check-bundle <bundle_dir>
@@ -17,6 +17,10 @@ private func printUsage() {
       TRELLIS2CLI --decode-sparse <decoder.safetensors> <latent.safetensors> <output.safetensors>
       TRELLIS2CLI --sample-shape-slat <flow.safetensors> <inputs.safetensors> <slat.safetensors>
       TRELLIS2CLI --decode-shape-slat <decoder.safetensors> <slat.safetensors> <mesh.safetensors> [--resolution N]
+      TRELLIS2CLI --sample-tex-slat <flow.safetensors> <inputs.safetensors> <tex_slat.safetensors>
+      TRELLIS2CLI --decode-tex-slat <shape-decoder.safetensors> <tex-decoder.safetensors> <inputs.safetensors> <pbr.safetensors> [--resolution N]
+      TRELLIS2CLI --export-glb <pbr.safetensors> <output.glb> [--resolution N] [--mode vertex|texture] [--texture-size N] [--up-axis y|native]
+      TRELLIS2CLI --generate <bundle_dir> <dino.safetensors> <cutout.png> <output.glb> [--seed N] [--pipeline 512|1024|1024_cascade|1536_cascade] [--mode vertex|texture] [--texture-size N] [--up-axis y|native]
       TRELLIS2CLI --version | --help
 
     OPTIONS:
@@ -41,11 +45,20 @@ private func printUsage() {
                             float32 noise [1,N,32], and conditioning [1,T,1024].
       --decode-shape-slat   Decode a 32-channel shape SLat (`coords`, `feats`) into FP32 `vertices` [V,3]
                             and Int32 `faces` [F,3] without hole filling.
-      --resolution N        Positive output voxel resolution for --decode-shape-slat (default 1024).
+      --resolution N        Positive output voxel resolution for --decode-shape-slat or --decode-tex-slat (default 1024).
+      --sample-tex-slat     Sample and denormalize a 32-channel texture SLat from Int32 coords [N,4],
+                            FP32 shape_feats [N,32], noise [1,N,32], and conditioning [1,T,1024].
+      --decode-tex-slat     Decode aligned shape and texture SLats (`coords`, `shape_feats`, `tex_feats`)
+                            into `vertices`, `faces`, `voxel_coords`, and 6ch PBR `voxel_attrs`.
+      --export-glb          Export a `--decode-tex-slat` safetensors file to a glTF 2.0 binary `.glb`.
+      --generate            Run the full 8-checkpoint bundle + external DINOv3 image-to-GLB pipeline.
+      --mode vertex|texture Material encoding for --export-glb or --generate (default vertex).
+      --texture-size N      Atlas resolution in 16...8192 for --mode texture (default 1024).
+      --up-axis y|native    Output axis orientation for --export-glb or --generate (default y).
       --version             Print the TRELLIS2Runtime version.
       --help, -h            Print this help.
 
-    Image-to-mesh generation is pending; see docs/PLAN.md for milestones.
+    Opaque images require external cutout preparation; quantization is planned for M4.
     """
     print(usage)
 }
@@ -87,9 +100,15 @@ case "--version":
     print(TRELLIS2Runtime.version)
     exit(0)
 case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sample-sparse", "--trace-sparse",
-     "--decode-sparse", "--trace-blocks", "--trace-blocks-fp32", "--sample-shape-slat", "--decode-shape-slat":
+     "--decode-sparse", "--trace-blocks", "--trace-blocks-fp32", "--sample-shape-slat", "--decode-shape-slat",
+     "--sample-tex-slat", "--decode-tex-slat":
     let direct = first == "--sparse-coordinates"
-    let pathCount = direct ? 5 : 3
+    let pathCount: Int
+    switch first {
+    case "--sparse-coordinates": pathCount = 5
+    case "--decode-tex-slat": pathCount = 4
+    default: pathCount = 3
+    }
     guard arguments.count > pathCount else {
         stderrPrint("error: \(first) requires \(pathCount) paths")
         exit(2)
@@ -110,7 +129,7 @@ case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sampl
         } else if flag == "--size", first == "--condition-sparse" || first == "--trace-condition",
                   let size = Int(value), size == 512 || size == 1024 {
             imageSize = size
-        } else if flag == "--resolution", first == "--decode-shape-slat",
+        } else if flag == "--resolution", first == "--decode-shape-slat" || first == "--decode-tex-slat",
                   let resolution = Int(value), resolution > 0 {
             decodeResolution = resolution
         } else if flag == "--resume-after", first == "--sample-sparse", let step = Int(value),
@@ -151,6 +170,15 @@ case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sampl
             data = try ShapeSLatDiagnostics.decode(
                 checkpoint: checkpoint, input: input, resolution: decodeResolution
             )
+        case "--sample-tex-slat":
+            data = try TextureSLatDiagnostics.sample(checkpoint: checkpoint, input: input)
+        case "--decode-tex-slat":
+            data = try TextureSLatDiagnostics.decode(
+                shapeDecoder: checkpoint,
+                texDecoder: URL(fileURLWithPath: arguments[2]),
+                input: input,
+                resolution: decodeResolution
+            )
         case "--decode-sparse":
             data = try SparseStructureDiagnostics.decode(checkpoint: checkpoint, input: input)
         case "--trace-blocks", "--trace-blocks-fp32":
@@ -162,6 +190,79 @@ case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sampl
         }
         try data.write(to: output, options: .withoutOverwriting)
         print("Wrote sparse results to \(output.path)")
+    } catch {
+        stderrPrint("error: \(error)")
+        exit(1)
+    }
+case "--export-glb", "--generate":
+    let isGenerate = first == "--generate"
+    let pathCount = isGenerate ? 4 : 2
+    guard arguments.count > pathCount else {
+        stderrPrint("error: \(first) requires \(pathCount) paths")
+        exit(2)
+    }
+    var config = TRELLIS2Configuration.upstreamDefault
+    var resolution = 1024
+    var mode = "vertex"
+    var textureSize = 1024
+    var upAxis: GLBUpAxis = .yUp
+    var flags = arguments.dropFirst(pathCount + 1)
+    var seen = Set<String>()
+    while let flag = flags.popFirst() {
+        guard let value = flags.popFirst(), seen.insert(flag).inserted else {
+            stderrPrint("error: missing value or duplicate option \(flag)")
+            exit(2)
+        }
+        if flag == "--seed", isGenerate, let seed = UInt64(value) {
+            config.seed = seed
+        } else if flag == "--pipeline", isGenerate, let pipeline = TRELLIS2PipelineType(rawValue: value) {
+            config.pipelineType = pipeline
+        } else if flag == "--resolution", !isGenerate, let res = Int(value), res > 0 {
+            resolution = res
+        } else if flag == "--mode", value == "vertex" || value == "texture" {
+            mode = value
+        } else if flag == "--texture-size", let size = Int(value), (16...8192).contains(size) {
+            textureSize = size
+        } else if flag == "--up-axis", value == "y" || value == "native" {
+            upAxis = value == "y" ? .yUp : .native
+        } else {
+            stderrPrint("error: invalid option or value for \(first): \(flag) \(value)")
+            exit(2)
+        }
+    }
+    let output = URL(fileURLWithPath: arguments[pathCount])
+    guard output.pathExtension.lowercased() == "glb" else {
+        stderrPrint("error: output must have a .glb extension")
+        exit(2)
+    }
+    guard !FileManager.default.fileExists(atPath: output.path) else {
+        stderrPrint("error: output already exists at \(output.path)")
+        exit(1)
+    }
+    let options = GLBExportOptions(
+        upAxis: upAxis,
+        materialMode: mode == "texture" ? .bakedTextures(textureSize: textureSize) : .vertexColors
+    )
+    do {
+        let data: Data
+        if isGenerate {
+            let runtime = try TRELLIS2Runtime(
+                bundleURL: URL(fileURLWithPath: arguments[1]),
+                conditionerURL: URL(fileURLWithPath: arguments[2]),
+                configuration: config
+            )
+            let imageData = try Data(contentsOf: URL(fileURLWithPath: arguments[3]))
+            let result = try runtime.generate(imageData: imageData)
+            data = try GLBExporter.encode(result, options: options)
+        } else {
+            data = try TextureSLatDiagnostics.exportGLB(
+                input: URL(fileURLWithPath: arguments[1]),
+                resolution: resolution,
+                options: options
+            )
+        }
+        try data.write(to: output, options: .withoutOverwriting)
+        print("Wrote GLB to \(output.path)")
     } catch {
         stderrPrint("error: \(error)")
         exit(1)

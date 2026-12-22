@@ -72,6 +72,41 @@ flowchart TD
   stests --> svae
   stests --> fdg
   stests --> meshx
+  vsamp["sparse-voxel-sampler"] --> sparse
+  vsamp --> config
+  vsamp --> mesh
+  texstage["texture-slat-stage"] --> slat
+  texstage --> shapestage
+  texstage --> stage
+  texstage --> vision
+  texstage --> fdg
+  texstage --> svae
+  texstage --> sparse
+  texstage --> config
+  texstage --> mesh
+  texstage --> pipe
+  texdiag["texture-slat-diagnostics"] --> texstage
+  texdiag --> slat
+  texdiag --> svae
+  texdiag --> sparse
+  texdiag --> config
+  texdiag --> mesh
+  cli --> texdiag
+  stests --> vsamp
+  stests --> texstage
+  stests --> texdiag
+  glb["glb-exporter"] --> vsamp
+  glb --> sparse
+  glb --> config
+  glb --> mesh
+  facade --> texstage
+  facade --> vision
+  facade --> flow
+  facade --> slat
+  facade --> svae
+  texdiag --> glb
+  cli --> glb
+  stests --> glb
   cli --> shapediag
   stests --> slat
   stests --> shapestage
@@ -136,6 +171,10 @@ flowchart TD
 | Direct FP16 sparse U-Net VAE decoder (shape and texture) | `Sources/TRELLIS2Runtime/SparseUnetVaeDecoder.swift` (node `sparse-unet-vae-decoder`) |
 | FlexiDualGrid post-processing and cascade coordinate quantization | `Sources/TRELLIS2Runtime/FlexiDualGridDecoder.swift` (node `flexi-dual-grid-decoder`) |
 | Pure-Swift flexible dual-grid mesh extraction and manifold hole filling | `Sources/TRELLIS2Runtime/DualGridMeshExtractor.swift` (node `dual-grid-mesh-extractor`) |
+| Pure-Swift FlexGEMM nearest/trilinear sparse voxel sampler | `Sources/TRELLIS2Runtime/SparseVoxelSampler.swift` (node `sparse-voxel-sampler`) |
+| Texture SLat flow, guided PBR decode, and 8-checkpoint orchestration | `Sources/TRELLIS2Runtime/TextureSLatStage.swift` (node `texture-slat-stage`) |
+| Standalone texture SLat sample/decode CLI interchange | `Sources/TRELLIS2Runtime/TextureSLatDiagnostics.swift` (node `texture-slat-diagnostics`) |
+| Pure-Swift glTF 2.0 binary (`.glb`) PBR exporter | `Sources/TRELLIS2Runtime/GLBExporter.swift` (node `glb-exporter`) |
 | Sparse coordinates / canonicalization | `Sources/TRELLIS2Runtime/SparseTensor.swift` (node `sparse-tensor`) |
 | Flow-Euler schedule, dense MLX sampling and guidance | `Sources/TRELLIS2Runtime/FlowEulerSampler.swift` and `MLXFlowEulerSampler.swift` (node `flow-euler-sampler`) |
 | pipeline.json decoding, bundle manifest + check | `Sources/TRELLIS2Runtime/PipelineManifest.swift` (node `pipeline-manifest`) |

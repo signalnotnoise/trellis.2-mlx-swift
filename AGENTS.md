@@ -14,13 +14,16 @@ FLiToRuntime) ← `TRELLIS2CLI` (executable). Tests live in
 declared once in `Package.swift`. Swift tools 6.3, `mlx-swift`
 `0.33.1..<0.34.0`.
 
-**M2 complete (synthetic/reduced validation):** M1 sparse-structure
+**M3 complete (synthetic/reduced validation):** M1 sparse-structure
 image-to-coordinate inference is validated against production checkpoints
 and an FP32 reference. M2 (shape SLat flow, sparse decoders, dual-grid
-mesh extraction, and cascade orchestration) is implemented and tested on
-synthetic/reduced fixtures. M3 (texture SLat flow, guided PBR
-`MeshWithVoxel` decode, GLB export, and wiring `generate()`) is next.
-See `docs/PLAN.md` for M1–M4.
+mesh extraction, and cascade orchestration) and M3 (texture SLat flow,
+guided PBR `MeshWithVoxel` decode, pure-Swift `SparseVoxelSampler`,
+pure-Swift `GLBExporter`, wired `TRELLIS2Runtime.generate(...)`,
+`TRELLIS2Provider` external DINOv3 support, and CLI `--export-glb` /
+`--generate`) are implemented and tested on synthetic/reduced fixtures.
+M4 (quantization, memory tuning, and production full-pipeline
+validation) is next. See `docs/PLAN.md` for M1–M4.
 
 Non-goals (the fence — see `docs/PLAN.md`): no training, no CUDA, no
 weights in this repo, and no redistribution of the gated / separately
@@ -69,7 +72,7 @@ Every runtime file lives in `Sources/TRELLIS2Runtime/`:
 - Upstream `pipeline.json` decoding + bundle manifest / bundle check:
   `PipelineManifest.swift`
 - Output value types (`Mesh`, `MeshWithVoxel`, PBR layout): `Mesh.swift`
-- Facade (bundle validation; `generate` is a throwing stub until M3):
+- Facade (bundle validation and full 8-checkpoint `generate`):
   `TRELLIS2Runtime.swift`
 - CLI executable (bundle check, image-to-coordinate inference, sampling, restart diagnostics, tracing, decoding):
   `Sources/TRELLIS2CLI/main.swift`
@@ -80,6 +83,9 @@ Every runtime file lives in `Sources/TRELLIS2Runtime/`:
 - Shape SLat sampling, Float32 denormalization, and CLI diagnostics: `ShapeSLatStage.swift`, `ShapeSLatDiagnostics.swift`
 - Sparse 3D submanifold convolution and U-Net VAE decoders (shape + texture, direct FP16 loading): `SparseConv3d.swift`, `SparseUnetVaeDecoder.swift`, `FlexiDualGridDecoder.swift`
 - Pure-Swift flexible dual-grid mesh extraction and manifold hole filling (no MLX): `DualGridMeshExtractor.swift`
+- Pure-Swift sparse 3D voxel attribute sampling (no MLX): `SparseVoxelSampler.swift`
+- Texture SLat sampling, guided PBR decoding, full 8-checkpoint orchestration, and CLI diagnostics: `TextureSLatStage.swift`, `TextureSLatDiagnostics.swift`
+- Pure-Swift glTF 2.0 binary (`.glb`) exporter with vertex-PBR and baked PNG atlas modes (no MLX): `GLBExporter.swift`
 - Local safetensors diagnostics: `SparseStructureDiagnostics.swift` and
   `scripts/compare_conditioner.py`, `scripts/compare_sparse_decoder.py`, `scripts/compare_sparse_flow.py`
   (optional manual comparisons only)

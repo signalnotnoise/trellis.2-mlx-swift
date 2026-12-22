@@ -31,12 +31,22 @@ Inside `TRELLIS2Runtime`, the runtime has three layers:
   closes small simple manifold boundary loops via undirected edge
   incidence; `ShapeSLatStage.generateMesh` orchestrates `512`, `1024`,
   `1024_cascade`, and `1536_cascade` end-to-end with call-local
-  `low_vram` scoping. Texture SLat flow, guided PBR `MeshWithVoxel`
-  decode, GLB export, and wiring `TRELLIS2Runtime.generate(...)` remain
-  M3 work.
-- **Facade** — `TRELLIS2Runtime.swift`: validates a bundle and throws
-  `.notYetImplemented(stage:)` from `generate(imageData:)` until M3
-  connects texture SLat and PBR `MeshWithVoxel` assembly.
+  `low_vram` scoping. `TextureSLatStage` reuses
+  `ShapeSLatStage.runConditioningAndShape`, runs 64-channel `SLatFlowModel(.texture)`
+  with normalized shape SLat `concatConditioning`, decodes
+  `SparseUnetVaeDecoder(.texture)` with shape `guideSubdivisions` scaled
+  via `raw * 0.5 + 0.5` into `MeshWithVoxel`, and `SparseVoxelSampler`
+  provides pure-Swift `nearest`/`trilinear` sparse grid queries matching
+  `FlexGEMM` `grid_sample.cu`. `GLBExporter` encodes `MeshWithVoxel` (or
+  plain `Mesh`) into deterministic glTF 2.0 `.glb` bytes in pure Swift
+  with either `.vertexColors` (IEC linear `COLOR_0`) or
+  `.bakedTextures(textureSize:)` (simplex-dilated PNG atlas).
+  `TRELLIS2Runtime.generate(...)` and `TRELLIS2Provider` are wired end to
+  end; M4 quantization and full-weight shape/texture validation remain.
+- **Facade** — `TRELLIS2Runtime.swift`: validates a bundle, accepts an
+  optional external `conditionerURL` (DINOv3), and delegates
+  `generate(imageData:)` / `generate(image:)` to
+  `TextureSLatStage.generate(...)`.
 
 ## Upstream dataflow (what M1–M3 will implement)
 
@@ -183,8 +193,9 @@ func prepare(bundleURL: URL) async throws -> (MLX3DSession, MLX3DProviderKey) {
 ```
 
 Registration is experimental and explicit. The session owns discovery,
-load coalescing, caching and unload. Use default key options, no
-auxiliary URLs and one image with automatic options.
+load coalescing, caching and unload. Pass the external DINOv3 ViT-L/16
+checkpoint as `key.auxiliaryURLs[0]` (at most one auxiliary URL is
+accepted). Use default key options and one image with automatic options.
 MLX3DImageInput.decoded() supplies the first raw frame. Pass an upright
 CGImage for oriented photos.
 

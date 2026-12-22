@@ -1,3 +1,4 @@
+import CoreGraphics
 import XCTest
 @testable import TRELLIS2Runtime
 
@@ -114,7 +115,16 @@ final class PipelineManifestTests: XCTestCase {
 
         let runtime = try TRELLIS2Runtime(bundleURL: root)
         XCTAssertThrowsError(try runtime.generate(imageData: Data())) { error in
-            XCTAssertEqual(error as? TRELLIS2Error, .notYetImplemented(stage: .sparseStructure))
+            guard case TRELLIS2Error.invalidImage = error else {
+                return XCTFail("Expected invalidImage, got \(error)")
+            }
+        }
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let pixel = try XCTUnwrap(context.makeImage())
+        XCTAssertThrowsError(try runtime.generate(image: pixel)) { error in
+            XCTAssertEqual(error as? TRELLIS2Error, .missingCheckpoint(stem: "dinov3-vitl16-pretrain-lvd1689m"))
         }
     }
 

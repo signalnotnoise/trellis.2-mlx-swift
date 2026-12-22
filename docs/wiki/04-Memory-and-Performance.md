@@ -91,8 +91,15 @@ decoder, LR SLat flow, upsampling shape decoder, HR SLat flow, and final
 mesh decoder each evaluate and release before the next checkpoint loads).
 `DualGridMeshExtractor` runs in pure Swift after a single bulk host
 readback, and `SparseUnetVaeDecoder.upsample` exits as soon as
-`upsampleTimes` stages finish. Peak memory on full production
-shape/texture decoders remains unmeasured.
+`upsampleTimes` stages finish. `TextureSLatStage.generate` extends the
+same call-local scoping: the texture flow model releases before the
+shape decoder loads, and the shape decoder releases before the texture
+decoder consumes its `guideSubdivisions`. `SparseVoxelSampler` runs in
+pure Swift with zero GPU allocation. `GLBExporter` runs on the host
+using CoreGraphics/ImageIO with zero GPU allocation; `.vertexColors`
+avoids vertex duplication, while `.bakedTextures(textureSize:)` queries
+one triangle cell (`cellPx²` points) at a time to bound host memory.
+Peak memory on full production shape/texture decoders remains unmeasured.
 
 ## Standing rules for M1+
 

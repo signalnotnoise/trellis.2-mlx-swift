@@ -42,8 +42,9 @@ no weights, no live model:
   inclusivity, the Euler update.
 - `PipelineManifestTests` — decoding `Fixtures/pipeline.json` (a copy
   of upstream), decoded presets == Swift presets, required checkpoint
-  stems, bundle check on missing/complete/incomplete bundles, and the
-  honest `generate()` stub error.
+  stems, bundle check on missing/complete/incomplete bundles, and
+  `generate()` validation errors (unreadable image data, missing
+  external DINOv3 checkpoint).
 
 - `MLXFlowEulerSamplerTests` — two-batch NumPy reference, interval and
   time scaling, negative-only guidance, bad shape and nonfinite output.
@@ -89,6 +90,24 @@ no weights, no live model:
   undirected-incidence manifold hole filling (closing small holes,
   preserving large holes, ignoring mixed-winding interior edges), and
   input validation.
+- `SparseVoxelSamplerTests` — exact `nearest` and `trilinear` parity
+  against `FlexGEMM` `grid_sample.cu` (center, midpoint, partial
+  renormalization, boundary `floor(q - 0.5)`, unoccupied zeros),
+  `MeshWithVoxel.queryVertexAttributes()`, and input validation.
+- `TextureSLatStageTests` — `tex-slat-flow-shapes.json` 640-tensor
+  match, 64-channel `concatConditioning` sensitivity and normalization,
+  guided PBR decoding (`raw * 0.5 + 0.5`) into `MeshWithVoxel`,
+  end-to-end 8-checkpoint `generate` across `512`, `1024`,
+  `1024_cascade`, and `1536_cascade` (including token-budget step-down,
+  determinism, and `PipelineCheckpoints` bundle lookup), and
+  `TextureSLatDiagnostics` sample/decode round-trips and validation.
+- `GLBExporterTests` — glTF 2.0 binary header/chunk alignment,
+  deterministic `.vertexColors` export (Y-up transform, unit normals,
+  IEC sRGB→linear `COLOR_0`, mean metallic/roughness factors),
+  `.bakedTextures` PNG atlas decoding (`baseColorTexture` and
+  `metallicRoughnessTexture` channel packing, `alphaMode: "MASK"`),
+  invalid input rejection, and end-to-end `TRELLIS2Runtime` 8-checkpoint
+  bundle `generate(imageData:)` + `exportGLB` round-trip.
 
 Python (`scripts/test_convert_weights.py`): mapping-table integrity,
 agreement with upstream `pipeline.json`, manifest shape, exact

@@ -2,8 +2,8 @@ import struct MLX3DRuntime.Mesh
 import MLX3DRuntime
 import TRELLIS2Runtime
 
-/// Opt-in TRELLIS.2 provider. M0 validates bundles and routes requests only.
-/// Register explicitly with an MLX3DSession while inference is under development.
+/// Opt-in TRELLIS.2 provider. Register explicitly with an MLX3DSession.
+/// Pass the external DINOv3 ViT-L/16 checkpoint as `key.auxiliaryURLs[0]`.
 public struct TRELLIS2Provider: MLX3DLoadableProvider {
     public static let descriptor = MLX3DProviderDescriptor(
         id: "trellis2", displayName: "TRELLIS.2 (experimental)", capabilities: [.imageToMesh]
@@ -11,19 +11,26 @@ public struct TRELLIS2Provider: MLX3DLoadableProvider {
 
     private let runtime: TRELLIS2Runtime
 
-    /// Validates a local TRELLIS2 bundle. Throws a provider error for unsupported
+    /// Validates a local TRELLIS2 bundle and optional single external DINOv3
+    /// checkpoint in `key.auxiliaryURLs`. Throws a provider error for unsupported
     /// key options or a TRELLIS2Error for an invalid bundle. Reads no tensors.
     public static func load(from key: MLX3DProviderKey) async throws -> Self {
         guard key.id == descriptor.id, key.bpeVocabularyURL == nil,
-              key.auxiliaryURLs.isEmpty, key.precision == .float32 else {
+              key.auxiliaryURLs.count <= 1, key.precision == .float32 else {
             throw MLX3DProviderError.incompatibleOptions(key.id)
         }
-        return try Self(runtime: TRELLIS2Runtime(bundleURL: key.bundleURL))
+        return try Self(
+            runtime: TRELLIS2Runtime(
+                bundleURL: key.bundleURL,
+                conditionerURL: key.auxiliaryURLs.first
+            )
+        )
     }
 
-    /// Decodes one image with the session's first-frame semantics. Only automatic
-    /// options are supported. Invalid requests and unreadable files fail before
-    /// inference. M0 emits no progress and throws TRELLIS2Error.notYetImplemented.
+    /// Decodes one image with the session's first-frame semantics and runs
+    /// `TRELLIS2Runtime.generate(image:)`. Only automatic options are supported.
+    /// Invalid requests, missing DINOv3 checkpoints, and unreadable files fail
+    /// before inference. Emits no progress yet.
     public func generate(
         _ request: MLX3DRequest, progress: MLX3DProgressHandler?
     ) async throws -> MLX3DOutput {

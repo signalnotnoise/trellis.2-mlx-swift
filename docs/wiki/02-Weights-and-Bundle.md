@@ -132,6 +132,22 @@ or `ShapeSLatStage.generateMesh(image:checkpoints:configuration:)`.
 shape-stage checkpoints from a validated bundle while keeping DINOv3
 outside the bundle.
 
+## Standalone texture SLat and PBR decode
+
+`slat_flow_imgshape2tex_dit_1_3B_{512,1024}_bf16.safetensors` share the
+640-tensor BF16 layout with `input_layer.weight: [1536, 64]` and
+`out_layer.weight: [32, 1536]`, loading directly without conversion.
+`TextureSLatStage.sample` normalizes the 32-channel shape SLat as
+`concatConditioning` and denormalizes outputs with `SLatNormalization.tex`.
+`TextureSLatStage.decode` runs `FlexiDualGridDecoder` first, releases it,
+then runs `SparseUnetVaeDecoder(.texture)` with `guideSubdivisions` and
+scales `raw * 0.5 + 0.5` in FP32 into `MeshWithVoxel`.
+`TextureSLatStage.generate(image:checkpoints:configuration:)` runs all
+eight checkpoints (resolved via `PipelineCheckpoints(bundleURL:conditioner:)`,
+keeping DINOv3 outside the bundle). `TRELLIS2Runtime(bundleURL:conditionerURL:configuration:)`
+wires the same pipeline through `generate(imageData:)` and `generate(image:)`,
+and `GLBExporter` writes deterministic glTF 2.0 `.glb` files in pure Swift.
+
 ## Standalone decoder
 
 Pass a single flat XYZ-channel latent and the converted file URL to
@@ -164,6 +180,10 @@ batch, X, Y, Z, channel for dense grids.
 | `--decode-sparse` | Converted decoder | `latent` [1,16,16,16,8] | FP32 `logits` [1,64,64,64,1], Int32 `coords_32` and `coords_64` [N,4] |
 | `--sample-shape-slat` | Original BF16 shape SLat flow (512 or 1024) | Canonical batch-zero Int32 `coords` [N,4], FP32 `noise` [1,N,32], and `conditioning` [1,T,1024] | Canonical Int32 `coords` [N,4] and denormalized FP32 `feats` [N,32] |
 | `--decode-shape-slat` | Original FP16 shape decoder | Canonical batch-zero Int32 `coords` [N,4] and FP32 `feats` [N,32] (`--resolution N`, default 1024) | FP32 `vertices` [V,3] and Int32 `faces` [F,3] without hole filling |
+| `--sample-tex-slat` | Original BF16 texture SLat flow (512 or 1024) | Canonical batch-zero Int32 `coords` [N,4], FP32 `shape_feats` [N,32], `noise` [1,N,32], `conditioning` [1,T,1024] | Canonical Int32 `coords` [N,4] and denormalized FP32 `feats` [N,32] |
+| `--decode-tex-slat` | Original FP16 shape and texture decoders | Canonical batch-zero Int32 `coords` [N,4], FP32 `shape_feats` [N,32], `tex_feats` [N,32] (`--resolution N`, default 1024) | FP32 `vertices` [V,3], Int32 `faces` [F,3], Int32 `voxel_coords` [M,4], FP32 `voxel_attrs` [M,6] |
+| `--export-glb` | None (pure Swift) | `--decode-tex-slat` safetensors (`--resolution N`, `--mode vertex\|texture`, `--texture-size N`, `--up-axis y\|native`) | glTF 2.0 binary `.glb` |
+| `--generate` | Bundle dir + external DINOv3 | Upright transparent cutout image (`--seed N`, `--pipeline ...`, `--mode vertex\|texture`, `--texture-size N`, `--up-axis y\|native`) | glTF 2.0 binary `.glb` |
 
 Append `--seed N` to `--condition-sparse` or `--sparse-coordinates` to override
 the default UInt64 seed 42. Both use the same MLX random key and noise

@@ -27,13 +27,39 @@ struct TRELLIS2ProviderTests {
             try Data().write(to: root.appendingPathComponent(entry.file))
         }
         try await session.load(provider: key)
-        let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
-                                bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        let input = MLX3DImageInput.cgImage(try #require(context?.makeImage()))
-        await #expect(throws: TRELLIS2Error.notYetImplemented(stage: .sparseStructure)) {
+        let context = try #require(CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8,
+                                             bytesPerRow: 8, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let input = MLX3DImageInput.cgImage(try #require(context.makeImage()))
+        await #expect(throws: TRELLIS2Error.missingCheckpoint(stem: "dinov3-vitl16-pretrain-lvd1689m")) {
             try await session.generate(.imageToMesh(input), using: key)
         }
+        let dummyDino = root.appendingPathComponent("dino.safetensors")
+        let extraDino = root.appendingPathComponent("extra.safetensors")
+        try Data().write(to: dummyDino)
+        try Data().write(to: extraDino)
+        let multiAuxKey = MLX3DProviderKey(
+            id: descriptor.id, bundleURL: root, auxiliaryURLs: [dummyDino, extraDino]
+        )
+        await #expect(throws: MLX3DProviderError.incompatibleOptions(descriptor.id)) {
+            try await session.load(provider: multiAuxKey)
+        }
+        let dinoKey = MLX3DProviderKey(
+            id: descriptor.id, bundleURL: root, auxiliaryURLs: [dummyDino]
+        )
+        try await session.load(provider: dinoKey)
+        do {
+            _ = try await session.generate(.imageToMesh(input), using: dinoKey)
+            Issue.record("Expected incompatibleWeights on empty dummy checkpoint")
+        } catch let error as TRELLIS2Error {
+            guard case .incompatibleWeights = error else {
+                Issue.record("Expected incompatibleWeights, got \(error)")
+                return
+            }
+        }
+        await session.unload(provider: dinoKey)
         await #expect(throws: MLX3DProviderError.incompatibleOptions(descriptor.id)) {
             try await session.generate(.imageToMesh(input, options: .custom(1)), using: key)
         }

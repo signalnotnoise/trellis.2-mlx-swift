@@ -1,6 +1,6 @@
 # FILE-STRUCTURE — trellis.2-mlx-swift
 
-Canonical map of the tree during M2. One line per meaningful file or
+Canonical map of the tree during M3. One line per meaningful file or
 directory. If a file exists and is not listed here, that is drift —
 fix it in the same commit (zero-drift rule, `AGENTS.md`).
 
@@ -42,9 +42,13 @@ trellis.2-mlx-swift/
 │   │   ├── SparseUnetVaeDecoder.swift  # Direct FP16 sparse U-Net decoder (shape 292 / tex 284)
 │   │   ├── FlexiDualGridDecoder.swift  # Dual-grid post-processing and cascade coord quantization
 │   │   ├── DualGridMeshExtractor.swift # Pure-Swift FDG mesh extraction and manifold hole filling
-│   │   └── TRELLIS2Runtime.swift        # Facade: bundle-validating init + honest stub generate()
+│   │   ├── SparseVoxelSampler.swift    # Pure-Swift FlexGEMM nearest/trilinear sparse voxel sampler
+│   │   ├── TextureSLatStage.swift      # Texture SLat flow, guided PBR decode, 8-ckpt orchestration
+│   │   ├── TextureSLatDiagnostics.swift # Standalone texture SLat sample/decode/export CLI interchange
+│   │   ├── GLBExporter.swift           # Pure-Swift glTF 2.0 GLB export (vertex PBR / baked PNG atlas)
+│   │   └── TRELLIS2Runtime.swift        # Facade: bundle-validating init + wired generate()
 │   └── TRELLIS2CLI/
-│       └── main.swift                   # Help, version, bundle check, sparse and shape SLat diagnostics
+│       └── main.swift                   # Help, version, bundle check, diagnostics, --export-glb, --generate
 ├── Tests/
 │   └── TRELLIS2RuntimeTests/
 │       ├── FixtureLoader.swift          # Loads Fixtures/ via #filePath
@@ -60,12 +64,16 @@ trellis.2-mlx-swift/
 │       ├── SparseConv3dTests.swift      # Dense 3D conv parity, C2S bit order, mask validation
 │       ├── FlexiDualGridDecoderTests.swift # Header layout, PyTorch decoder parity, cascade quantization
 │       ├── DualGridMeshExtractorTests.swift # FDG PyTorch ref, hole filling, input validation
+│       ├── SparseVoxelSamplerTests.swift # FlexGEMM trilinear/nearest parity and input validation
+│       ├── TextureSLatStageTests.swift   # Tex header, concat flow, PBR decode, 8-ckpt generate
+│       ├── GLBExporterTests.swift        # GLB binary spec, linear RGB, PNG atlas, end-to-end runtime
 │       ├── SparseStructureDiagnosticsTests.swift # Input checks, coordinate and logit export
 │       ├── SparseStructureStageTests.swift # Reduced decoder forward, strict load and pooling
 │       ├── PipelineManifestTests.swift  # Fixture decoding, bundle check, honest stub error
 │       └── Fixtures/
 │           ├── sparse-flow-shapes.json  # Original global and first-block parameter shapes
 │           ├── shape-slat-flow-shapes.json # Upstream shape SLat 512/1024 parameter shapes
+│           ├── tex-slat-flow-shapes.json   # Upstream texture SLat 512/1024 parameter shapes
 │           ├── shape-decoder-shapes.json   # Upstream shape decoder template parameter shapes
 │           ├── pipeline.json            # Verbatim copy of microsoft/TRELLIS.2-4B pipeline.json
 │           └── normalization.json       # Shape/tex mean+std extracted from pipeline.json
@@ -76,7 +84,7 @@ trellis.2-mlx-swift/
 │   ├── convert_weights.py          # Checkpoint mapping (8), manifest/normalization writing; mixed-precision decoder conversion
 │   └── test_convert_weights.py     # unittest for the mapping, manifest, header reading, conversion
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D25
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D27
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)
