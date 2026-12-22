@@ -43,6 +43,7 @@ CHECKPOINTS: List[Dict[str, str]] = [
         "key": "sparse_structure_decoder",
         "source_repository": "microsoft/TRELLIS-image-large",
         "source_stem": "ss_dec_conv3d_16l8_fp16",
+        "storage": "float16+float32",
         "dtype": "float16",
     },
     {
@@ -175,7 +176,7 @@ def read_safetensors_header(path: Path) -> Dict[str, Any]:
 
 
 def convert_checkpoint_file(source: Path, destination: Path, *, key: str = "") -> None:
-    """Write a channel-last FP16 decoder checkpoint, replacing only on success.
+    """Write a channel-last mixed-precision decoder checkpoint, replacing only on success.
 
     Model identity comes from the bundle mapping, never a guessed source name.
     The Swift decoder checks the full architecture when loading the result.
@@ -210,8 +211,12 @@ def convert_checkpoint_file(source: Path, destination: Path, *, key: str = "") -
                 raise ValueError(f"unsupported decoder tensor: {raw}")
             if tensor.ndim == 5:
                 tensor = tensor.transpose(0, 2, 3, 4, 1)
+            # Upstream keeps the input/output projections and normalization
+            # in FP32. Only convolutions inside the torso use FP16.
+            full_precision = (name.startswith(("input_layer.", "out_norm.", "out_conv."))
+                              or ".norm1." in name or ".norm2." in name)
             with np.errstate(over="ignore"):
-                tensor = np.ascontiguousarray(tensor, dtype=np.float16)
+                tensor = np.ascontiguousarray(tensor, dtype=np.float32 if full_precision else np.float16)
             if not tensor.size or not np.isfinite(tensor).all():
                 raise ValueError(f"empty or nonfinite decoder tensor: {raw}")
             converted[name] = tensor
@@ -278,7 +283,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.list_mapping:
         for entry in CHECKPOINTS:
             print(f"{entry['key']}\t{entry['source_repository']}\t"
-                  f"{entry['source_stem']}\t{entry['dtype']}\t"
+                  f"{entry['source_stem']}\t{entry.get('storage', entry['dtype'])}\t"
                   f"{bundle_file_for(entry['source_stem'])}")
         return 0
 

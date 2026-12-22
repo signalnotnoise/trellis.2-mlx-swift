@@ -26,6 +26,7 @@ trellis.2-mlx-swift/
 │   ├── TRELLIS2Runtime/
 │   │   ├── TRELLIS2Configuration.swift  # Pipeline types, sampler presets, SLat normalization, TRELLIS2Error
 │   │   ├── SparseTensor.swift           # Pure-Swift sparse coordinates, canonical sort + dedup
+│   │   ├── MLXFlowEulerSampler.swift    # Dense float32 sampling and clean-sample guidance rescaling
 │   │   ├── FlowEulerSampler.swift       # Pure-Swift rescaled schedule + guidance-interval math
 │   │   ├── PipelineManifest.swift       # pipeline.json decoding, BundleManifest + bundle check (8 ckpts)
 │   │   ├── Mesh.swift                   # Mesh / MeshWithVoxel value types, PBR attribute layout
@@ -38,6 +39,7 @@ trellis.2-mlx-swift/
 │       ├── FixtureLoader.swift          # Loads Fixtures/ via #filePath
 │       ├── TRELLIS2ConfigurationTests.swift  # Presets, raw values, normalization vs fixture
 │       ├── SparseTensorTests.swift      # Canonicalization, dedup, ordering
+│       ├── MLXFlowEulerSamplerTests.swift # Model time, branches, rescaling and validation
 │       ├── FlowEulerSamplerTests.swift  # Schedule, warp formula, guidance predicate, Euler step
 │       ├── SparseStructureStageTests.swift # Reduced decoder forward, strict load and pooling
 │       ├── PipelineManifestTests.swift  # Fixture decoding, bundle check, honest stub error
@@ -45,10 +47,10 @@ trellis.2-mlx-swift/
 │           ├── pipeline.json            # Verbatim copy of microsoft/TRELLIS.2-4B pipeline.json
 │           └── normalization.json       # Shape/tex mean+std extracted from pipeline.json
 ├── scripts/
-│   ├── convert_weights.py          # Checkpoint mapping (8), manifest/normalization writing; FP16 decoder conversion
+│   ├── convert_weights.py          # Checkpoint mapping (8), manifest/normalization writing; mixed-precision decoder conversion
 │   └── test_convert_weights.py     # unittest for the mapping, manifest, header reading, conversion
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D9
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D10
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)

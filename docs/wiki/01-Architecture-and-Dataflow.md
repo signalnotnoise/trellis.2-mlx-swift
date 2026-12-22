@@ -48,6 +48,14 @@ guidance-interval predicate are already implemented in pure Swift in
 `FlowEulerSampler.swift`; the per-stage presets live in
 `SamplerParameters` (`.sparseStructure`, `.shapeSLat`, `.texSLat`).
 
+The internal MLXFlowEulerSampler accepts batch-first dense noise and a
+velocity closure. It uses [upstream model time and Euler updates](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/pipelines/samplers/flow_euler.py)
+and [classifier-free guidance](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/pipelines/samplers/classifier_free_guidance_mixin.py).
+Strengths zero and one select a single branch. Other strengths combine
+both predictions and optionally rescale the predicted clean sample using
+standard deviations across all non-batch axes. A nonfinite final sample
+throws. The sparse flow model still needs to supply the closure.
+
 ## Normalization
 
 Shape and tex SLats are normalized with the exact 32-channel mean/std

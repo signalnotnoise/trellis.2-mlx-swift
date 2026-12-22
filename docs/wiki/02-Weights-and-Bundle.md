@@ -5,13 +5,21 @@
 | Key | Source repo | Stem | Dtype |
 | --- | --- | --- | --- |
 | sparse_structure_flow_model | microsoft/TRELLIS.2-4B | ss_flow_img_dit_1_3B_64_bf16 | bfloat16 |
-| sparse_structure_decoder | microsoft/TRELLIS-image-large | ss_dec_conv3d_16l8_fp16 | float16 |
+| sparse_structure_decoder | microsoft/TRELLIS-image-large | ss_dec_conv3d_16l8_fp16 | float16 + float32 |
 | shape_slat_flow_model_512 | microsoft/TRELLIS.2-4B | slat_flow_img2shape_dit_1_3B_512_bf16 | bfloat16 |
 | shape_slat_flow_model_1024 | microsoft/TRELLIS.2-4B | slat_flow_img2shape_dit_1_3B_1024_bf16 | bfloat16 |
 | shape_slat_decoder | microsoft/TRELLIS.2-4B | shape_dec_next_dc_f16c32_fp16 | float16 |
 | tex_slat_flow_model_512 | microsoft/TRELLIS.2-4B | slat_flow_imgshape2tex_dit_1_3B_512_bf16 | bfloat16 |
 | tex_slat_flow_model_1024 | microsoft/TRELLIS.2-4B | slat_flow_imgshape2tex_dit_1_3B_1024_bf16 | bfloat16 |
 | tex_slat_decoder | microsoft/TRELLIS.2-4B | tex_dec_next_dc_f16c32_fp16 | float16 |
+
+The original safetensors headers for the [eight pipeline entries](https://huggingface.co/microsoft/TRELLIS.2-4B/blob/main/pipeline.json)
+were inspected on 2026-12-22. Each flow file contains 640 BF16 tensors.
+Shape and texture decoders contain 292 and 284 FP16 tensors respectively.
+The [sparse decoder](https://huggingface.co/microsoft/TRELLIS-image-large/blob/main/ckpts/ss_dec_conv3d_16l8_fp16.safetensors)
+contains 36 FP16 tensors in the internal convolutions and 38 FP32 tensors
+in normalization and input/output projections. The mapping's dtype is
+nominal. The storage field records the exception for --list-mapping.
 
 This table is the single mapping implemented by
 `scripts/convert_weights.py` (`CHECKPOINTS`) and mirrored by
@@ -40,7 +48,7 @@ and 32 finite means and positive scales per normalization block. Weights are nev
 Only the sparse decoder payload is supported. The converter accepts FP16
 or FP32, moves Conv3d kernels from OIDHW to ODHWI and maps out_layer.0
 and out_layer.2 to out_norm and out_conv. It rejects key collisions and
-nonfinite FP16 results before replacing the destination. Other payloads
+nonfinite results before replacing the destination. Other payloads
 raise NotImplementedError.
 
 ## Standalone decoder
@@ -48,7 +56,10 @@ raise NotImplementedError.
 Pass a single flat XYZ-channel latent and the converted file URL to
 `try SparseStructureStage.decode(latent: latent, checkpoint: url, pipeline: .cascade1024)`.
 The latent contains 16 × 16 × 16 × 8 floats. Loading checks exact keys,
-shapes and FP16 dtype before strict MLXNN update. The decoder matches
+shapes and per-key dtype before strict MLXNN update. New conversions
+preserve FP32 projections and normalization. Uniform FP16 files from
+the first converter still load, but reconvert from the original to
+recover full precision. Other dtype mixtures are rejected. The decoder matches
 [Microsoft's configuration](https://huggingface.co/microsoft/TRELLIS-image-large/blob/main/ckpts/ss_dec_conv3d_16l8_fp16.json).
 Following the [upstream pipeline](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/pipelines/trellis2_image_to_3d.py#L215-L222),
 threshold float32 logits above zero, pool occupied cells for 32³ output

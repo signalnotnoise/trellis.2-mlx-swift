@@ -18,8 +18,18 @@ public enum SparseStructureStage {
             throw TRELLIS2Error.invalidConfiguration(reason: "expected a finite FP16 [16,16,16,8] latent")
         }
         let decoder = try load(checkpoint: checkpoint)
-        let input = MLXArray(latent, [1, 16, 16, 16, 8]).asType(.float16)
-        return try coordinates(logits: decoder(input), resolution: pipeline.sparseStructureResolution)
+        let input = MLXArray(latent, [1, 16, 16, 16, 8])
+        return try coordinates(logits: forward(decoder, input: input), resolution: pipeline.sparseStructureResolution)
+    }
+
+    // Mirror upstream's explicit casts around the FP16 torso. FLiTo's
+    // single-dtype forward would promote the residual stream to FP32.
+    static func forward(_ decoder: SparseStructureDecoder, input: MLXArray) -> MLXArray {
+        let boundary = decoder.inputLayer.weight.dtype
+        var h = decoder.inputLayer(input.asType(boundary)).asType(.float16)
+        for block in decoder.middleBlock { h = block(h) }
+        for block in decoder.blocks { h = block(h) }
+        return decoder.outConv(MLXNN.silu(decoder.outNorm(h.asType(boundary))))
     }
 
     static func load(
@@ -35,9 +45,15 @@ public enum SparseStructureStage {
             guard weights.count == expected.count else {
                 throw TRELLIS2Error.incompatibleWeights(reason: "unexpected decoder tensor count")
             }
+            // The first converter emitted uniformly FP16 files. Require one
+            // complete schema, rejecting partially converted checkpoints.
+            let legacy = weights["input_layer.weight"]?.dtype == .float16
             for (key, parameter) in expected {
-                guard let tensor = weights[key], tensor.shape == parameter.shape, tensor.dtype == .float16 else {
-                    throw TRELLIS2Error.incompatibleWeights(reason: "expected FP16 \(key) with shape \(parameter.shape)")
+                let fullPrecision = key.hasPrefix("input_layer.") || key.hasPrefix("out_")
+                    || key.contains(".norm1.") || key.contains(".norm2.")
+                let dtype: DType = fullPrecision && !legacy ? .float32 : .float16
+                guard let tensor = weights[key], tensor.shape == parameter.shape, tensor.dtype == dtype else {
+                    throw TRELLIS2Error.incompatibleWeights(reason: "expected \(dtype) \(key) with shape \(parameter.shape)")
                 }
             }
             try decoder.update(parameters: ModuleParameters.unflattened(weights),

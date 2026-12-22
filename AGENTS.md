@@ -14,7 +14,7 @@ FLiToRuntime) ← `TRELLIS2CLI` (executable). Tests live in
 declared once in `Package.swift`. Swift tools 6.3, `mlx-swift`
 `0.33.1..<0.34.0`.
 
-**M1 in progress:** standalone sparse decoder with synthetic coverage. Configuration,
+**M1 in progress:** standalone sparse decoder and MLX sampler with synthetic coverage. Configuration,
 sampler schedule math, sparse coordinates, pipeline/bundle manifest
 decoding, and bundle validation are real and tested. **Generation is not
 implemented** — `TRELLIS2Runtime.generate(imageData:)` throws
@@ -63,6 +63,7 @@ Every runtime file lives in `Sources/TRELLIS2Runtime/`:
 - Pure-Swift sparse coordinates / tensor (no MLX): `SparseTensor.swift`
 - Pure-Swift Flow-Euler schedule + guidance-interval math (no MLX):
   `FlowEulerSampler.swift`
+- Dense MLX sampling and guidance rescaling: `MLXFlowEulerSampler.swift`
 - Upstream `pipeline.json` decoding + bundle manifest / bundle check:
   `PipelineManifest.swift`
 - Output value types (`Mesh`, `MeshWithVoxel`, PBR layout): `Mesh.swift`

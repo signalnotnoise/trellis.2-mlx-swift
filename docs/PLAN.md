@@ -114,5 +114,10 @@ microsoft/TRELLIS.2-4B pipeline.json)
 - **D9 (2026-12-22) Reuse the sparse decoder.** The root package now
   depends directly on FLiToRuntime 0.1.x for the shared TRELLIS decoder.
   M1 starts with standalone decoder conversion, strict loading and integer
-  occupancy extraction. Real-weight parity, flow conversion, sampling and
+  occupancy extraction. Real-weight parity, flow conversion, model integration and
   conditioning remain pending. D7 still applies to unsupported payloads.
+- **D10 (2026-12-22) Mixed precision and sampling.** Header inspection
+  showed that the sparse decoder retains FP32 normalization and boundary
+  projections. Preserve those values and accept the previous uniform
+  FP16 layout as a complete alternate schema. The dense MLX sampler is
+  tested with injected velocities while the BF16 flow backbone is pending.

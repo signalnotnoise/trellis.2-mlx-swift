@@ -17,10 +17,16 @@ that are not as big and run well on MLX.
 
 ## Standalone decoder
 
-Each decode loads the FP16 decoder once for that call. The shared FLiTo
+Each decode loads the mixed-precision decoder once for that call. The shared FLiTo
 layer normalization uses float32 internally. Occupancy thresholding and
 pooling run in float32 before bulk host readback. Python conversion holds
 the converted decoder arrays in memory until safetensors serialization.
+
+## Dense flow sampler
+
+Schedule values are computed on demand. State and velocities accumulate
+in float32. Each step evaluates the new state and discards its history.
+Only guided steps require two model predictions.
 
 ## Standing rules for M1+
 

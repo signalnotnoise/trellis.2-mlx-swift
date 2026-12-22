@@ -64,9 +64,9 @@ flowchart TD
 | --- | --- |
 | Package manifest, platforms, mlx-swift pin | `Package.swift` (node `manifest`) |
 | Sampler presets, normalization vectors, typed errors | `Sources/TRELLIS2Runtime/TRELLIS2Configuration.swift` (node `runtime-configuration`) |
-| FLiTo decoder, strict loading and occupancy | `Sources/TRELLIS2Runtime/SparseStructureStage.swift` (node `sparse-structure-stage`) |
+| Mixed-precision FLiTo decoder, strict loading and occupancy | `Sources/TRELLIS2Runtime/SparseStructureStage.swift` (node `sparse-structure-stage`) |
 | Sparse coordinates / canonicalization | `Sources/TRELLIS2Runtime/SparseTensor.swift` (node `sparse-tensor`) |
-| Flow-Euler schedule + guidance interval | `Sources/TRELLIS2Runtime/FlowEulerSampler.swift` (node `flow-euler-sampler`) |
+| Flow-Euler schedule, dense MLX sampling and guidance | `Sources/TRELLIS2Runtime/FlowEulerSampler.swift` and `MLXFlowEulerSampler.swift` (node `flow-euler-sampler`) |
 | pipeline.json decoding, bundle manifest + check | `Sources/TRELLIS2Runtime/PipelineManifest.swift` (node `pipeline-manifest`) |
 | Mesh / MeshWithVoxel / PBR layout | `Sources/TRELLIS2Runtime/Mesh.swift` (node `mesh`) |
 | Facade, bundle-validating init, generate stub | `Sources/TRELLIS2Runtime/TRELLIS2Runtime.swift` (node `runtime-facade`) |

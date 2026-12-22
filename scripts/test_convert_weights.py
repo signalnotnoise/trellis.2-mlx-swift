@@ -53,6 +53,7 @@ class MappingTableTests(unittest.TestCase):
     def test_ss_decoder_comes_from_trellis_image_large(self):
         entry = cw.checkpoint_for_key("sparse_structure_decoder")
         self.assertEqual(entry["source_repository"], "microsoft/TRELLIS-image-large")
+        self.assertEqual(entry["storage"], "float16+float32")
         self.assertEqual(entry["source_stem"], "ss_dec_conv3d_16l8_fp16")
         for other in cw.CHECKPOINTS:
             if other["key"] != "sparse_structure_decoder":
@@ -144,17 +145,25 @@ class DecoderConversionTests(unittest.TestCase):
             source = Path(tmp) / "source.safetensors"
             kernel = np.arange(48, dtype=np.float32).reshape(2, 3, 2, 2, 2)
             bias = np.array([1, -2], dtype=np.float16)
+            kernel.flat[0] = 1.0001
             save_file({"ss_decoder.input_layer.weight": kernel,
+                       "blocks.0.conv1.weight": kernel,
+                       "blocks.0.norm1.weight": bias,
                        "decoder.out_layer.0.bias": bias,
                        "out_layer.2.weight": kernel}, source)
             output = Path(tmp) / "bundle"
             key = "sparse_structure_decoder"
             cw.write_bundle(output, load_fixture_pipeline(), FIXTURE_PIPELINE, {key: source})
             converted = load_file(output / cw.bundle_file_for(cw.checkpoint_for_key(key)["source_stem"]))
-            self.assertEqual(set(converted), {"input_layer.weight", "out_norm.bias", "out_conv.weight"})
+            self.assertEqual(set(converted), {"input_layer.weight", "out_norm.bias", "out_conv.weight",
+                                              "blocks.0.conv1.weight", "blocks.0.norm1.weight"})
             for name in ("input_layer.weight", "out_conv.weight"):
-                self.assertEqual(converted[name].dtype, np.float16)
+                self.assertEqual(converted[name].dtype, np.float32)
                 np.testing.assert_array_equal(converted[name], kernel.transpose(0, 2, 3, 4, 1))
+            self.assertEqual(converted["blocks.0.norm1.weight"].dtype, np.float32)
+            self.assertEqual(converted["blocks.0.conv1.weight"].dtype, np.float16)
+            np.testing.assert_array_equal(converted["blocks.0.conv1.weight"],
+                                          kernel.transpose(0, 2, 3, 4, 1).astype(np.float16))
             np.testing.assert_array_equal(converted["out_norm.bias"], bias)
 
     def test_conversion_failure_preserves_existing_file(self):
@@ -163,7 +172,7 @@ class DecoderConversionTests(unittest.TestCase):
             output = Path(tmp) / "output.safetensors"
             output.write_bytes(b"original")
             for tensors in [
-                {"input_layer.bias": np.array([1e9], dtype=np.float32)},
+                {"blocks.0.conv1.bias": np.array([1e9], dtype=np.float32)},
                 {"input_layer.weight": np.zeros((2, 2), dtype=np.float32)},
                 {"out_layer.0.bias": np.zeros(2, dtype=np.float32),
                  "out_norm.bias": np.ones(2, dtype=np.float32)},

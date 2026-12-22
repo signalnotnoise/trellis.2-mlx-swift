@@ -27,7 +27,7 @@ ordinary Swift arrays freely — this rule is about `MLXArray` only.
 ## 3. Float32 promotion where required (M1+)
 
 Mixed precision is confined to the flow-transformer backbones (bf16)
-and the VAE decoders (fp16), matching upstream. Numerically sensitive
+and the VAE decoders (fp16 with float32 projections and norms in the sparse decoder), matching upstream. Numerically sensitive
 accumulation is promoted to `.float32`:
 
 - RMSNorm / LayerNorm variance and scale multiplication,
@@ -46,11 +46,12 @@ Every converted checkpoint loads with verification
 weights with a weaker verify set. A load that silently drops or invents
 keys is a bug, not a convenience.
 
-The standalone decoder verifies key, shape and FP16 dtype before the
+The standalone decoder verifies key, shape and per-key dtype before the
 strict MLXNN update. Bundle presence validation alone never loads tensors.
 
 ## 5. Concurrency and Sendable
 
+The MLX sampler and its model closure execute synchronously on the caller.
 Runtime values remain Sendable. SparseStructureStage is stateless.
 Each synchronous decode owns a fresh FLiTo decoder and its MLX arrays.
 Neither escapes to callers or crosses an isolation boundary. Do not cache

@@ -8,6 +8,8 @@ model built on the O-Voxel representation and sparse structured latents
 
 The standalone sparse decoder converts a sampled latent into integer voxel
 coordinates. It reuses FLiToRuntime 0.1.1 and has synthetic test coverage.
+The MLX Flow-Euler loop is tested with injected velocities. The sparse
+decoder preserves the [original mixed precision](docs/wiki/02-Weights-and-Bundle.md).
 Real checkpoint parity remains unverified. The image conditioner and sparse
 flow are pending. **Image-to-mesh generation is unavailable.** Both runtime
 generation methods throw `.notYetImplemented(stage: .sparseStructure)`.

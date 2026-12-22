@@ -42,6 +42,20 @@ final class SparseStructureStageTests: XCTestCase {
             invalid["out_conv.bias"] = replacement
             try reject(invalid, url: url, config: config)
         }
+        var mixed = weights
+        for (key, tensor) in weights where key.hasPrefix("input_layer.") || key.hasPrefix("out_")
+            || key.contains(".norm1.") || key.contains(".norm2.") {
+            mixed[key] = tensor.asType(.float32)
+        }
+        mixed["out_conv.bias"] = MLXArray([Float(1.0001)])
+        try save(arrays: mixed, url: url)
+        let decoder = try SparseStructureStage.load(checkpoint: url, config: config)
+        let logits = SparseStructureStage.forward(decoder, input: MLXArray.zeros([1, 2, 2, 2, 8]))
+        XCTAssertEqual(logits.dtype, .float32)
+        XCTAssertEqual(logits.asArray(Float.self), [Float](repeating: 1.0001, count: 64))
+        mixed["blocks.0.conv1.bias"] = MLXArray.zeros([4])
+        try reject(mixed, url: url, config: config)
+
         weights["unexpected"] = MLXArray.zeros([1], dtype: .float16)
         try reject(weights, url: url, config: config)
     }

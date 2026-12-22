@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 in progress. Standalone FP16 sparse decoder and converter have synthetic coverage. Image generation remains unavailable.",
+   "M1 in progress. Mixed-precision decoder, converter and dense MLX Flow-Euler sampler have synthetic coverage. Image generation remains unavailable.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]
@@ -66,7 +66,8 @@
    "id": "flow-euler-sampler",
    "kind": "module",
    "modules": [
-    "Sources/TRELLIS2Runtime/FlowEulerSampler.swift"
+    "Sources/TRELLIS2Runtime/FlowEulerSampler.swift",
+    "Sources/TRELLIS2Runtime/MLXFlowEulerSampler.swift"
    ],
    "entryPoints": [
     "Sources/TRELLIS2Runtime/FlowEulerSampler.swift"
@@ -194,7 +195,8 @@
     "Tests/TRELLIS2RuntimeTests/PipelineManifestTests.swift",
     "Tests/TRELLIS2RuntimeTests/Fixtures/pipeline.json",
     "Tests/TRELLIS2RuntimeTests/Fixtures/normalization.json",
-    "Tests/TRELLIS2RuntimeTests/SparseStructureStageTests.swift"
+    "Tests/TRELLIS2RuntimeTests/SparseStructureStageTests.swift",
+    "Tests/TRELLIS2RuntimeTests/MLXFlowEulerSamplerTests.swift"
    ],
    "entryPoints": [
     "Tests/TRELLIS2RuntimeTests/TRELLIS2ConfigurationTests.swift"

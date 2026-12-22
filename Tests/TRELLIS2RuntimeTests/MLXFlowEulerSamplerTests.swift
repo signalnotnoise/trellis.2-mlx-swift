@@ -1,0 +1,76 @@
+import MLX
+import XCTest
+@testable import TRELLIS2Runtime
+
+final class MLXFlowEulerSamplerTests: XCTestCase {
+    func testPerSampleCleanPredictionRescaling() throws {
+        let p = SamplerParameters(steps: 2, guidanceStrength: 2, guidanceRescale: 0.7,
+                                  guidanceInterval: 0...1, rescaleT: 1, sigmaMin: 0.1)
+        let shape = [2, 2, 2]
+        let noise = MLXArray([Float(1), 2, 3, 4, 4, -1, 2, 0], shape)
+        let positive = MLXArray([Float(2), 1, 0, 3, 0, -1, 1, 3], shape)
+        let negative = MLXArray([Float(1), 0, -1, 0, 2, 1, 1, -1], shape)
+        let result = try MLXFlowEulerSampler.sample(noise: noise, parameters: p) { _, time, branch in
+            XCTAssertEqual(time.shape, [2])
+            return (branch == .positive ? positive : negative).asType(.bfloat16)
+        }
+        // Independent NumPy float64 reference, reducing both non-batch axes.
+        let expected: [Float] = [-1.68917868, 0.02960203, 1.74838274, -1.64477563,
+                                 4.05673653, 1.27127620, 0.72239093, -4.57092066]
+        XCTAssertEqual(result.shape, shape)
+        XCTAssertEqual(result.dtype, .float32)
+        for (actual, reference) in zip(result.asArray(Float.self), expected) {
+            XCTAssertEqual(actual, reference, accuracy: 0.00001)
+        }
+    }
+
+    func testIntervalAndWarpedModelTime() throws {
+        let p = SamplerParameters(steps: 2, guidanceStrength: 3, guidanceRescale: 0,
+                                  guidanceInterval: 0.9...1, rescaleT: 3)
+        var times: [Float] = []
+        var branches: [MLXFlowEulerSampler.Branch] = []
+        let noise = MLXArray.zeros([1, 2], dtype: .float16)
+        let result = try MLXFlowEulerSampler.sample(noise: noise, parameters: p) { state, time, branch in
+            XCTAssertEqual(state.dtype, .float32)
+            XCTAssertEqual(time.dtype, .float32)
+            times += time.asArray(Float.self)
+            branches.append(branch)
+            return MLXArray.ones(state.shape) * (branch == .positive ? Float(2) : Float(1))
+        }
+        XCTAssertEqual(times, [1000, 1000, 750])
+        XCTAssertEqual(branches, [.positive, .negative, .positive])
+        XCTAssertEqual(result.asArray(Float.self), [-2.5, -2.5])
+    }
+
+    func testZeroStrengthOnlyRequestsNegativeBranch() throws {
+        var p = SamplerParameters.sparseStructure
+        p.guidanceInterval = 0...1
+        p.guidanceStrength = 0
+        var calls = 0
+        let result = try MLXFlowEulerSampler.sample(noise: MLXArray.zeros([1, 2]), parameters: p) {
+            state, _, branch in
+            XCTAssertEqual(branch, .negative)
+            calls += 1
+            return MLXArray.ones(state.shape)
+        }
+        XCTAssertEqual(calls, p.steps)
+        XCTAssertEqual(result.asArray(Float.self).first ?? 0, -1, accuracy: 0.00001)
+    }
+
+    func testInvalidScheduleShapeAndNonfinitePrediction() {
+        let noise = MLXArray.zeros([1, 2])
+        var p = SamplerParameters.sparseStructure
+        p.steps = 0
+        XCTAssertThrowsError(try MLXFlowEulerSampler.sample(noise: noise, parameters: p) { _, _, _ in
+            XCTFail("Invalid schedule reached model")
+            return noise
+        })
+        p.steps = 1
+        XCTAssertThrowsError(try MLXFlowEulerSampler.sample(noise: noise, parameters: p) { _, _, _ in
+            MLXArray.zeros([2])
+        })
+        XCTAssertThrowsError(try MLXFlowEulerSampler.sample(noise: noise, parameters: p) { _, _, _ in
+            MLXArray([Float.nan, 1], [1, 2])
+        })
+    }
+}

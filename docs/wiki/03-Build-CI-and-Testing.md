@@ -47,7 +47,9 @@ no weights, no live model:
   stems, bundle check on missing/complete/incomplete bundles, and the
   honest `generate()` stub error.
 
-- `SparseStructureStageTests` — synthetic FP16 decoder load and forward,
+- `MLXFlowEulerSamplerTests` — two-batch NumPy reference, interval and
+  time scaling, negative-only guidance, bad shape and nonfinite output.
+- `SparseStructureStageTests` — mixed and legacy FP16 decoder load and forward,
   invalid weights, axis order, threshold and pooling.
 
 Python (`scripts/test_convert_weights.py`): mapping-table integrity,

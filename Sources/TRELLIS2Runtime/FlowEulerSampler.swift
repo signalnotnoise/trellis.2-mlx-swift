@@ -29,9 +29,14 @@ public struct FlowEulerSampler: Equatable, Sendable {
     public static func rescaledTimesteps(steps: Int, rescaleT: Double) -> [Double] {
         precondition(steps > 0, "steps must be positive")
         return (0...steps).map { index in
-            let t = 1.0 - Double(index) / Double(steps)
-            return rescaleT * t / (1.0 + (rescaleT - 1.0) * t)
+            timestep(index, steps: steps, rescaleT: rescaleT)
         }
+    }
+
+    static func timestep(_ index: Int, steps: Int, rescaleT: Double) -> Double {
+        if index == 0 { return 1 }
+        let t = 1.0 - Double(index) / Double(steps)
+        return rescaleT * t / (1.0 + (rescaleT - 1.0) * t)
     }
 
     /// Consecutive `(t, tPrev)` pairs derived from ``rescaledTimesteps(steps:rescaleT:)``.
