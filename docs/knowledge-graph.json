@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 in progress. Mixed-precision decoder, converter and dense MLX Flow-Euler sampler have synthetic coverage. Image generation remains unavailable.",
+   "M1 in progress. Sparse BF16 flow, MLX sampling and decoder have synthetic coverage. Image conditioning and generation remain unavailable.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]
@@ -43,7 +43,8 @@
     "pipeline-manifest",
     "runtime-facade",
     "swift-tests",
-    "sparse-structure-stage"
+    "sparse-structure-stage",
+    "sparse-structure-flow"
    ]
   },
   {
@@ -76,7 +77,8 @@
     "runtime-configuration"
    ],
    "usedBy": [
-    "swift-tests"
+    "swift-tests",
+    "sparse-structure-flow"
    ]
   },
   {
@@ -196,7 +198,9 @@
     "Tests/TRELLIS2RuntimeTests/Fixtures/pipeline.json",
     "Tests/TRELLIS2RuntimeTests/Fixtures/normalization.json",
     "Tests/TRELLIS2RuntimeTests/SparseStructureStageTests.swift",
-    "Tests/TRELLIS2RuntimeTests/MLXFlowEulerSamplerTests.swift"
+    "Tests/TRELLIS2RuntimeTests/MLXFlowEulerSamplerTests.swift",
+    "Tests/TRELLIS2RuntimeTests/SparseStructureFlowModelTests.swift",
+    "Tests/TRELLIS2RuntimeTests/Fixtures/sparse-flow-shapes.json"
    ],
    "entryPoints": [
     "Tests/TRELLIS2RuntimeTests/TRELLIS2ConfigurationTests.swift"
@@ -207,7 +211,8 @@
     "flow-euler-sampler",
     "pipeline-manifest",
     "runtime-facade",
-    "sparse-structure-stage"
+    "sparse-structure-stage",
+    "sparse-structure-flow"
    ],
    "usedBy": [
     "ci",
@@ -307,9 +312,28 @@
    ],
    "dependsOn": [
     "runtime-configuration",
-    "sparse-tensor"
+    "sparse-tensor",
+    "sparse-structure-flow"
    ],
    "usedBy": [
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "sparse-structure-flow",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/SparseStructureFlowModel.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/SparseStructureFlowModel.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration",
+    "flow-euler-sampler"
+   ],
+   "usedBy": [
+    "sparse-structure-stage",
     "swift-tests"
    ]
   }

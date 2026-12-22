@@ -22,6 +22,14 @@ layer normalization uses float32 internally. Occupancy thresholding and
 pooling run in float32 before bulk host readback. Python conversion holds
 the converted decoder arrays in memory until safetensors serialization.
 
+## Sparse flow transformer
+
+The production model has 2,584,359,952 bytes of BF16 tensor payload.
+Lazy zero placeholders supply expected shapes. Each sampling call loads
+one model and builds one set of XYZ rotary tables for all steps. The
+standalone API returns host floats so the flow can be released before
+decoder loading. Peak memory with real weights remains unmeasured.
+
 ## Dense flow sampler
 
 Schedule values are computed on demand. State and velocities accumulate

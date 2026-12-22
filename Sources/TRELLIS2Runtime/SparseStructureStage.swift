@@ -6,6 +6,32 @@ import MLXNN
 /// Standalone sparse-structure decoding for a single sampled flow latent.
 /// Each call owns its MLX module and releases it after extracting coordinates.
 public enum SparseStructureStage {
+    /// Samples one latent from caller-supplied image tokens and initial noise.
+    ///
+    /// Pass contiguous [tokenCount,1024] DINOv3 features and [16,16,16,8]
+    /// XYZ-channel noise. Reads the original BF16 sparse flow safetensors.
+    /// Returns float32 values in the same order as the noise for decode().
+    /// Throws TRELLIS2Error for bad input or weights and CancellationError
+    /// when cancelled between Euler steps. No model is cached.
+    public static func sample(
+        noise: [Float], conditioning: [Float], checkpoint: URL,
+        parameters: SamplerParameters = .sparseStructure
+    ) throws -> [Float] {
+        try parameters.validate()
+        guard noise.count == 16 * 16 * 16 * 8, noise.allSatisfy(\.isFinite),
+              !conditioning.isEmpty, conditioning.count.isMultiple(of: 1024),
+              conditioning.allSatisfy(\.isFinite) else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "expected finite flow noise and 1024-wide image tokens")
+        }
+        try Task.checkCancellation()
+        let flow = SparseStructureFlowModel()
+        try flow.load(from: checkpoint)
+        let latent = try flow.sample(noise: MLXArray(noise, [1, 16, 16, 16, 8]),
+                                     context: MLXArray(conditioning, [1, -1, 1024]),
+                                     parameters: parameters)
+        return latent.asArray(Float.self)
+    }
+
     /// Reads a converted ss_dec_conv3d_16l8_fp16 checkpoint and decodes one
     /// contiguous [16,16,16,8] XYZ-channel latent into batch-zero coordinates.
     /// The pipeline selects a 32³ or 64³ grid. Throws TRELLIS2Error for

@@ -45,11 +45,30 @@ and 32 finite means and positive scales per normalization block. Weights are nev
 
 ## Conversion status
 
-Only the sparse decoder payload is supported. The converter accepts FP16
+Only the sparse decoder requires conversion for M1. The converter accepts FP16
 or FP32, moves Conv3d kernels from OIDHW to ODHWI and maps out_layer.0
 and out_layer.2 to out_norm and out_conv. It rejects key collisions and
 nonfinite results before replacing the destination. Other payloads
 raise NotImplementedError.
+
+## Standalone sparse flow
+
+Supply the original local `ss_flow_img_dit_1_3B_64_bf16.safetensors`.
+The Swift loader remaps names, checks all 640 shapes and BF16 dtypes,
+rejects extra keys and applies the strict MLXNN update. The sampler can
+run independently of the eight-checkpoint manifest.
+
+```swift
+let latent = try SparseStructureStage.sample(
+    noise: noise, conditioning: tokens, checkpoint: flowURL)
+let coordinates = try SparseStructureStage.decode(
+    latent: latent, checkpoint: convertedDecoderURL)
+```
+
+Use 32,768 finite float32 noise values in [16,16,16,8] XYZ-channel order
+and flattened [tokenCount,1024] DINOv3 features for one image. The caller
+supplies both arrays. The default 12-step sparse schedule is deterministic
+for fixed inputs. Full-size checkpoint numerical parity is still pending.
 
 ## Standalone decoder
 

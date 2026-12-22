@@ -59,8 +59,8 @@ microsoft/TRELLIS.2-4B pipeline.json)
   mapping table + manifest writing (payload conversion stubbed).
   Generation throws `.notYetImplemented(stage:)`.
 - **M1 — Sparse structure (in progress).** DINOv3 conditioner + BiRefNet seam,
-  `SparseStructureFlowModel`, `SparseStructureDecoder`, converter
-  payload conversion for those checkpoints; end-to-end sparse
+  `SparseStructureFlowModel`, `SparseStructureDecoder`, direct BF16 flow loading,
+  decoder payload conversion and end-to-end sparse
   coordinates from an image.
 - **M2 — Shape SLat.** Shape flow models (512 + 1024 + cascade),
   `FlexiDualGridVaeDecoder`, mesh extraction.
@@ -114,10 +114,13 @@ microsoft/TRELLIS.2-4B pipeline.json)
 - **D9 (2026-12-22) Reuse the sparse decoder.** The root package now
   depends directly on FLiToRuntime 0.1.x for the shared TRELLIS decoder.
   M1 starts with standalone decoder conversion, strict loading and integer
-  occupancy extraction. Real-weight parity, flow conversion, model integration and
-  conditioning remain pending. D7 still applies to unsupported payloads.
+  occupancy extraction. Real-weight parity and image conditioning remain pending. D7 still applies to unsupported payloads.
 - **D10 (2026-12-22) Mixed precision and sampling.** Header inspection
   showed that the sparse decoder retains FP32 normalization and boundary
   projections. Preserve those values and accept the previous uniform
   FP16 layout as a complete alternate schema. The dense MLX sampler is
-  tested with injected velocities while the BF16 flow backbone is pending.
+  tested with injected velocities and a reduced BF16 flow backbone.
+- **D11 (2026-12-22) Load sparse flow directly.** The original BF16
+  linear weights match MLX layout. Translate module names during strict
+  loading to avoid a second 2.58 GB file. The standalone sampler accepts
+  precomputed DINOv3 tokens and explicit noise. It does not load DINOv3.

@@ -1,0 +1,207 @@
+import Foundation
+import MLX
+import MLXNN
+
+/// Synchronous, call-local TRELLIS.2 velocity predictor. Tokens are ordered
+/// XYZ with the last spatial axis varying fastest, matching the decoder.
+final class SparseStructureFlowModel: Module {
+    struct Dimensions {
+        var resolution = 16
+        var width = 1536
+        var heads = 12
+        var hidden = 8192
+        var depth = 30
+        var context = 1024
+        var headWidth: Int { width / heads }
+    }
+
+    let dimensions: Dimensions
+    let input: Linear
+    let timeIn: Linear
+    let timeOut: Linear
+    let shared: Linear
+    let blocks: [Block]
+    let output: Linear
+
+    // Shape-only lazy placeholders avoid initializing a second random model.
+    static func linear(_ input: Int, _ output: Int) -> Linear {
+        Linear(weight: .zeros([output, input], dtype: .bfloat16),
+               bias: .zeros([output], dtype: .bfloat16))
+    }
+
+    init(_ d: Dimensions = .init()) {
+        dimensions = d
+        input = Self.linear(8, d.width)
+        timeIn = Self.linear(256, d.width)
+        timeOut = Self.linear(d.width, d.width)
+        shared = Self.linear(d.width, 6 * d.width)
+        blocks = (0..<d.depth).map { _ in Block(d) }
+        output = Self.linear(d.width, 8)
+        super.init()
+    }
+
+    // Translate only known module paths. Numeric PyTorch Sequential indices
+    // need not become sparse arrays in MLXNN's parameter tree.
+    static func sourceKey(_ name: String) -> String {
+        let paths = [
+            "input": "input_layer", "output": "out_layer", "shared": "adaLN_modulation.1",
+            "timeIn": "t_embedder.mlp.0", "timeOut": "t_embedder.mlp.2",
+            "qkv": "self_attn.to_qkv", "selfOut": "self_attn.to_out",
+            "query": "cross_attn.to_q", "kv": "cross_attn.to_kv", "crossOut": "cross_attn.to_out",
+            "expand": "mlp.mlp.0", "contract": "mlp.mlp.2",
+            "selfQ": "self_attn.q_rms_norm.gamma", "selfK": "self_attn.k_rms_norm.gamma",
+            "crossQ": "cross_attn.q_rms_norm.gamma", "crossK": "cross_attn.k_rms_norm.gamma",
+            "normWeight": "norm2.weight", "normBias": "norm2.bias",
+        ]
+        return name.components(separatedBy: ".").map { paths[$0] ?? $0 }.joined(separator: ".")
+    }
+
+    func load(from url: URL) throws {
+        guard url.isFileURL, url.pathExtension == "safetensors" else {
+            throw TRELLIS2Error.incompatibleWeights(reason: "expected a local flow safetensors file")
+        }
+        do {
+            var source = try loadArrays(url: url, stream: .cpu)
+            var mapped: [String: MLXArray] = [:]
+            for (key, expected) in parameters().flattened() {
+                let path = Self.sourceKey(key)
+                guard let value = source.removeValue(forKey: path),
+                      value.shape == expected.shape, value.dtype == .bfloat16 else {
+                    throw TRELLIS2Error.incompatibleWeights(reason: "expected BF16 \(path) \(expected.shape)")
+                }
+                mapped[key] = value
+            }
+            if let extra = source.keys.sorted().first {
+                throw TRELLIS2Error.incompatibleWeights(reason: "unexpected flow tensor \(extra)")
+            }
+            try update(parameters: ModuleParameters.unflattened(mapped),
+                       verify: [.shapeMismatch, .noUnusedKeys, .allModelKeysSet])
+            eval(parameters())
+        } catch let error as TRELLIS2Error {
+            throw error
+        } catch {
+            throw TRELLIS2Error.incompatibleWeights(reason: String(describing: error))
+        }
+    }
+
+    struct Rotation {
+        let cosine: MLXArray
+        let sine: MLXArray
+
+        init(_ d: Dimensions) {
+            let r = d.resolution
+            let bands = d.headWidth / 6
+            let frequencies = (0..<bands).map { pow(Float(10000), -Float($0) / Float(bands)) }
+            var angles: [Float] = []
+            angles.reserveCapacity(r * r * r * d.headWidth / 2)
+            for i in 0..<(r * r * r) {
+                for coordinate in [i / (r * r), i / r % r, i % r] {
+                    for frequency in frequencies { angles.append(Float(coordinate) * frequency) }
+                }
+                // Unpaired bands at the end have identity rotation.
+                angles.append(contentsOf: repeatElement(0, count: d.headWidth / 2 - 3 * bands))
+            }
+            let phase = MLXArray(angles, [1, r * r * r, 1, d.headWidth / 2])
+            cosine = cos(phase)
+            sine = sin(phase)
+        }
+
+        func apply(_ x: MLXArray) -> MLXArray {
+            let pairs = x.asType(.float32).reshaped(Array(x.shape.dropLast()) + [-1, 2])
+            let (a, b) = pairs.split(axis: -1)
+            let real = a.squeezed(axis: -1)
+            let imag = b.squeezed(axis: -1)
+            return stacked([real * cosine - imag * sine, real * sine + imag * cosine], axis: -1)
+                .reshaped(x.shape).asType(x.dtype)
+        }
+    }
+
+    final class Block: Module {
+        let qkv, selfOut, query, kv, crossOut, expand, contract: Linear
+        @ParameterInfo var selfQ: MLXArray
+        @ParameterInfo var selfK: MLXArray
+        @ParameterInfo var crossQ: MLXArray
+        @ParameterInfo var crossK: MLXArray
+        @ParameterInfo var normWeight: MLXArray
+        @ParameterInfo var normBias: MLXArray
+        @ParameterInfo var modulation: MLXArray
+
+        init(_ d: Dimensions) {
+            let w = d.width
+            qkv = linear(w, 3 * w)
+            selfOut = linear(w, w)
+            query = linear(w, w)
+            kv = linear(d.context, 2 * w)
+            crossOut = linear(w, w)
+            expand = linear(w, d.hidden)
+            contract = linear(d.hidden, w)
+            let shape = [d.heads, d.headWidth]
+            _selfQ.wrappedValue = .ones(shape)
+            _selfK.wrappedValue = .ones(shape)
+            _crossQ.wrappedValue = .ones(shape)
+            _crossK.wrappedValue = .ones(shape)
+            _normWeight.wrappedValue = .ones([w])
+            _normBias.wrappedValue = .zeros([w])
+            _modulation.wrappedValue = .zeros([6 * w])
+            super.init()
+        }
+
+        private func attention(_ q: MLXArray, _ k: MLXArray, _ v: MLXArray, rotation: Rotation?) -> MLXArray {
+            let heads = selfQ.shape[0], width = selfQ.shape[1]
+            func grouped(_ x: MLXArray) -> MLXArray {
+                x.reshaped([x.shape[0], x.shape[1], heads, width])
+            }
+            func normalized(_ x: MLXArray, _ gamma: MLXArray) -> MLXArray {
+                let f = grouped(x).asType(.float32)
+                let length = sqrt((f * f).sum(axis: -1, keepDims: true))
+                let unit = f / maximum(length, Float(1e-12))
+                let scaled = (unit * gamma.asType(.float32) * sqrt(Float(width))).asType(.bfloat16)
+                return (rotation?.apply(scaled) ?? scaled).transposed(0, 2, 1, 3)
+            }
+            let result = MLXFast.scaledDotProductAttention(
+                queries: normalized(q, rotation == nil ? crossQ : selfQ),
+                keys: normalized(k, rotation == nil ? crossK : selfK),
+                values: grouped(v).transposed(0, 2, 1, 3), scale: 1 / sqrt(Float(width)), mask: nil)
+            return result.transposed(0, 2, 1, 3).reshaped(q.shape)
+        }
+
+        func callAsFunction(_ input: MLXArray, context: MLXArray, mod: MLXArray, rotation: Rotation) -> MLXArray {
+            let parts = (mod + modulation).expandedDimensions(axis: 1).split(parts: 6, axis: -1)
+            func norm(_ x: MLXArray, affine: Bool = false) -> MLXArray {
+                MLXFast.layerNorm(x.asType(.float32), weight: affine ? normWeight.asType(.float32) : nil,
+                                  bias: affine ? normBias.asType(.float32) : nil, eps: 1e-6).asType(.bfloat16)
+            }
+            let projections = qkv(norm(input) * (1 + parts[1]) + parts[0]).split(parts: 3, axis: -1)
+            let attended = attention(projections[0], projections[1], projections[2], rotation: rotation)
+            var x = input + selfOut(attended) * parts[2]
+            let (keys, values) = kv(context).split(axis: -1)
+            x = x + crossOut(attention(query(norm(x, affine: true)), keys, values, rotation: nil))
+            let hidden = expand(norm(x) * (1 + parts[4]) + parts[3])
+            return x + contract(geluApproximate(hidden)) * parts[5]
+        }
+    }
+
+    func sample(noise: MLXArray, context: MLXArray, parameters: SamplerParameters) throws -> MLXArray {
+        let d = dimensions
+        let r = d.resolution
+        guard noise.shape == [1, r, r, r, 8], context.ndim == 3, context.shape[0] == 1,
+              context.shape[1] > 0, context.shape[2] == d.context else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "invalid flow noise or conditioning shape")
+        }
+        let rotation = Rotation(d)
+        let positive = context.asType(.bfloat16)
+        let negative = MLXArray.zeros(context.shape, dtype: .bfloat16)
+        let frequencies = MLXArray((0..<128).map { pow(Float(10000), -Float($0) / 128) })
+        return try MLXFlowEulerSampler.sample(noise: noise, parameters: parameters) { state, time, branch in
+            let phase = time.expandedDimensions(axis: 1) * frequencies
+            let embedding = concatenated([cos(phase), sin(phase)], axis: -1)
+            let t = self.timeOut(silu(self.timeIn(embedding)))
+            let mod = self.shared(silu(t)).asType(.bfloat16)
+            var h = self.input(state.reshaped([1, -1, 8])).asType(.bfloat16)
+            for block in self.blocks {
+                h = block(h, context: branch == .positive ? positive : negative, mod: mod, rotation: rotation)
+            }
+            return self.output(MLXFast.layerNorm(h.asType(.float32), eps: 1e-5)).reshaped(state.shape)
+        }
+    }
+}

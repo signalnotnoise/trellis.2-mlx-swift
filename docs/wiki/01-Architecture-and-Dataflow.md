@@ -54,7 +54,13 @@ and [classifier-free guidance](https://github.com/microsoft/TRELLIS.2/blob/main/
 Strengths zero and one select a single branch. Other strengths combine
 both predictions and optionally rescale the predicted clean sample using
 standard deviations across all non-batch axes. A nonfinite final sample
-throws. The sparse flow model still needs to supply the closure.
+throws. SparseStructureFlowModel supplies the closure. It pairs positive image
+tokens with zero negative tokens, computes sinusoidal time features and
+shares adaptive modulation across 30 blocks. Each block adds a learned
+modulation offset, gated self-attention with XYZ rotary phases, image
+cross-attention and a gated GELU feed-forward layer. Normalization runs in
+float32. Velocity returns to the sampler in XYZ-channel order. See the
+[upstream model](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/models/sparse_structure_flow.py).
 
 ## Normalization
 

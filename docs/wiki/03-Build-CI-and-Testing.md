@@ -49,6 +49,11 @@ no weights, no live model:
 
 - `MLXFlowEulerSamplerTests` — two-batch NumPy reference, interval and
   time scaling, negative-only guidance, bad shape and nonfinite output.
+- `SparseStructureFlowModelTests` — expand the global and first-block
+  shapes from the [original header](https://huggingface.co/microsoft/TRELLIS.2-4B/blob/main/ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors)
+  across 30 blocks. Verify 640 parameter paths, XYZ rotations, rejection
+  of incompatible weights and a two-step synthetic BF16 flow against a
+  NumPy reference with a root mean square error limit of 0.06.
 - `SparseStructureStageTests` — mixed and legacy FP16 decoder load and forward,
   invalid weights, axis order, threshold and pooling.
 

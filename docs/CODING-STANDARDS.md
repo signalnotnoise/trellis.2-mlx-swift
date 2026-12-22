@@ -46,13 +46,16 @@ Every converted checkpoint loads with verification
 weights with a weaker verify set. A load that silently drops or invents
 keys is a bug, not a convenience.
 
-The standalone decoder verifies key, shape and per-key dtype before the
+Sparse flow maps upstream names to MLXNN paths, requires BF16 tensors
+and verifies all shapes before update. No production model is shared
+between sampling calls. The standalone decoder verifies key, shape and per-key dtype before the
 strict MLXNN update. Bundle presence validation alone never loads tensors.
 
 ## 5. Concurrency and Sendable
 
 The MLX sampler and its model closure execute synchronously on the caller.
 Runtime values remain Sendable. SparseStructureStage is stateless.
+Each synchronous sample owns its flow module and position tables.
 Each synchronous decode owns a fresh FLiTo decoder and its MLX arrays.
 Neither escapes to callers or crosses an isolation boundary. Do not cache
 a mutable module across concurrent calls without explicit isolation.
