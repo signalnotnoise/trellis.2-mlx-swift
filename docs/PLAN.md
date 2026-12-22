@@ -1,0 +1,108 @@
+# PLAN — trellis.2-mlx-swift
+
+## 1. What this is
+
+A native Swift + MLX port of Microsoft TRELLIS.2 (image-to-3D, O-Voxel
+representation, PBR structured latents) following Alex's existing
+`signalnotnoise/*-mlx-swift` pattern (FLiTo, Shap-E, TripoSR): SwiftPM
+package, `xcodebuild`-only builds, GitHub-hosted CI, Camino-style docs.
+
+Package `TRELLIS2`; products `TRELLIS2Runtime` (library) and
+`TRELLIS2CLI` (executable); tests in `TRELLIS2RuntimeTests`.
+Platforms macOS 14 / iOS 17 / visionOS 1 (declared once in
+`Package.swift`); swift-tools 6.3; `mlx-swift` `0.33.1..<0.34.0`.
+
+## 2. Upstream facts (verified against signalnotnoise/TRELLIS.2 and
+microsoft/TRELLIS.2-4B pipeline.json)
+
+- Sparse 3D VAE downsamples 16×. PBR attrs: base_color 0..<3,
+  metallic 3..<4, roughness 4..<5, alpha 5..<6.
+- Conditioner: DINOv3 ViT-L/16, `cond_channels` 1024.
+- Sparse structure flow: in/out 8ch, model_channels 1536, 30 blocks,
+  12 heads, mlp_ratio 5.3334, RoPE, bf16; latent resolution 16,
+  structure resolution 64³ (decoder resamples per pipeline type).
+- Sparse structure decoder: latent 8ch, channels [512, 128, 32], fp16,
+  from TRELLIS-image-large (`ss_dec_conv3d_16l8_fp16`).
+- Shape SLat flow (512: res 32; 1024: res 64): in/out 32ch, 1536 model
+  channels, 30 blocks. Shape decoder `FlexiDualGridVaeDecoder`:
+  resolution 256, channels [1024, 512, 256, 128, 64], latent 32, fp16.
+- Tex SLat flow (512/1024): in 64ch, out 32ch. Tex decoder
+  `SparseUnetVaeDecoder`: out 6ch (PBR attrs), latent 32.
+- Samplers: `FlowEulerGuidanceIntervalSampler`, sigma_min 1e-5.
+  Sparse: steps 12, guidance 7.5, rescale 0.7, interval [0.6, 1.0],
+  rescale_t 5.0. Shape: steps 12, guidance 7.5, rescale 0.5,
+  interval [0.6, 1.0], rescale_t 3.0. Tex: steps 12, guidance 1.0,
+  rescale 0.0, interval [0.6, 0.9], rescale_t 3.0.
+- Shape and tex SLat normalization: exact 32-channel mean/std vectors
+  in `Sources/TRELLIS2Runtime/TRELLIS2Configuration.swift` and
+  `Tests/TRELLIS2RuntimeTests/Fixtures/normalization.json`.
+- Pipeline types (exact upstream strings in
+  `trellis2_image_to_3d.py run()`): `512`, `1024`, `1024_cascade`
+  (default), `1536_cascade`.
+
+## 3. Non-goals fence
+
+- No training or fine-tuning.
+- No CUDA code paths; MLX/Metal only.
+- No weights in this repo (converted bundles live outside git).
+- No redistribution of DINOv3 (DINOv3 License) or RMBG-2.0 (gated,
+  non-commercial) weights.
+- Not a general sparse-tensor framework; sparse support grows only as
+  pipeline stages need it.
+
+## 4. Milestones
+
+- **M0 — Scaffold (this commit).** Package manifest, CI, docs set;
+  configuration + sampler presets + normalization vectors; pure-Swift
+  sparse coordinates and Flow-Euler schedule math; `pipeline.json` and
+  bundle-manifest decoding; bundle validation; CLI shell; converter
+  mapping table + manifest writing (payload conversion stubbed).
+  Generation throws `.notYetImplemented(stage:)`.
+- **M1 — Sparse structure.** DINOv3 conditioner + BiRefNet seam,
+  `SparseStructureFlowModel`, `SparseStructureDecoder`, converter
+  payload conversion for those checkpoints; end-to-end sparse
+  coordinates from an image.
+- **M2 — Shape SLat.** Shape flow models (512 + 1024 + cascade),
+  `FlexiDualGridVaeDecoder`, mesh extraction.
+- **M3 — Texture SLat + decode.** Tex flow models, `SparseUnetVaeDecoder`,
+  O-Voxel → GLB export with PBR materials; end-to-end
+  `generate(imageData:)`.
+- **M4 — Quantization.** Quantized weight bundles (Alex's stated goal,
+  2026-12-17: quantize TRELLIS.2 weights so they are not as big and can
+  run on MLX), memory tuning, Mesquette / MLX3DRuntime integration.
+
+## 5. Decision log
+
+- **D1 (2026-12-22) Name.** Repo `trellis.2-mlx-swift`, package
+  `TRELLIS2`. Name checks run 2026-12-22: the name is **free** on
+  GitHub (no exact repo), on the Swift Package Index (404 and not in
+  PackageList; only `SunDay185/trellis2-client-swift` and
+  `valentinradu/Trellis` match "trellis"), and on Hugging Face (search
+  for `trellis.2-mlx-swift` and `trellis2-mlx-swift` returns [];
+  signalNotNoise has only flito-mlx, shap-e-mlx, triposr-mlx).
+- **D2 (2026-12-22) Prior art, recorded honestly.** A competing port
+  already exists: `xocialize/mlx-trellis2-swift` (Python-free Swift
+  port, weights at `xocialize/trellis2-mlx` on Hugging Face). This repo
+  is not the first Swift port. Alex's differentiation: (a) his own repo
+  pattern and documentation discipline, shared with FLiTo/Shap-E/
+  TripoSR; (b) a quantization focus (M4); (c) integration with
+  Mesquette and MLX3DRuntime, his own downstream consumers.
+- **D3 (2026-12-22) Licenses kept separate.** TRELLIS.2 code + weights
+  are MIT (Microsoft). DINOv3 is under Meta's DINOv3 License. RMBG-2.0
+  is gated and non-commercial (BRIA). `NOTICE` separates all three;
+  neither gated model is redistributed from this repo.
+- **D4 (2026-12-22) Pipeline types.** All four upstream strings are in
+  `TRELLIS2PipelineType`, including `1536_cascade`, even though the
+  TRELLIS.2-4B pipeline.json ships no 1536-specific checkpoints (it
+  reuses the 1024 flow models upstream).
+- **D5 (2026-12-22) CI lane.** GitHub-hosted (macos-26 / Xcode 26.5),
+  adapted from FLiTo, plus an Ubuntu job for the Python converter
+  tests. No self-hosted Studio lane at M0.
+- **D6 (2026-12-22) Bundle format is a contract.** `manifest.json`
+  (formatVersion 1) + `weights/<stem>.safetensors` + `normalization.json`
+  + copied `pipeline.json`, as decoded by `BundleManifest`. Changes are
+  breaking and must update the converter, the Swift decoder, and the
+  tests in the same commit.
+- **D7 (2026-12-22) Honest stubs.** Converter tensor-payload conversion
+  and `generate(imageData:)` raise/throw explicitly. Nothing in M0
+  pretends to generate a mesh.

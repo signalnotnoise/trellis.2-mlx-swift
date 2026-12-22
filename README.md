@@ -1,0 +1,114 @@
+# trellis.2-mlx-swift
+
+Native Swift + MLX port of **Microsoft TRELLIS.2** — the 4B image-to-3D
+model built on the O-Voxel representation and sparse structured latents
+(SLat) with PBR attributes — for Apple Silicon.
+
+## Status: M0 scaffold (generation NOT implemented)
+
+This repository currently contains the package scaffold and the core,
+model-independent types: pipeline configuration with the exact upstream
+sampler presets and SLat normalization vectors, pure-Swift sparse
+coordinates and Flow-Euler schedule math, upstream `pipeline.json`
+decoding, bundle manifest validation, and the CLI shell. **No pipeline
+stage runs yet.** `TRELLIS2Runtime.generate(imageData:)` throws
+`.notYetImplemented(stage:)`. Milestones: M1 sparse structure →
+M2 shape SLat → M3 texture SLat + O-Voxel→GLB decode → M4 quantization
+(see [docs/PLAN.md](docs/PLAN.md)).
+
+## The upstream pipeline
+
+TRELLIS.2 (`microsoft/TRELLIS.2-4B`, MIT) generates a PBR mesh from one
+image in five stages:
+
+1. **Background removal** — BiRefNet (`briaai/RMBG-2.0`).
+2. **Image conditioning** — DINOv3 ViT-L/16
+   (`facebook/dinov3-vitl16-pretrain-lvd1689m`, 1024 conditioning channels).
+3. **Sparse structure** — `SparseStructureFlowModel` (8ch latent,
+   1536 model channels, 30 blocks) + `SparseStructureDecoder` (from
+   `microsoft/TRELLIS-image-large`).
+4. **Shape SLat** — flow models at resolution 512 / 1024 (32ch) +
+   `FlexiDualGridVaeDecoder` (resolution 256).
+5. **Texture SLat** — flow models at 512 / 1024 (64ch in, 32ch out) +
+   `SparseUnetVaeDecoder` emitting 6 PBR channels: base_color (0..<3),
+   metallic (3..<4), roughness (4..<5), alpha (5..<6).
+
+Default pipeline type is `1024_cascade`; `512`, `1024`, and
+`1536_cascade` are also accepted upstream.
+
+## Requirements
+
+- macOS 14+, Xcode with Metal Toolchain (or iOS 17+ / visionOS 1+ for
+  `TRELLIS2Runtime`)
+- Swift tools `6.3`, `mlx-swift` `0.33.1..<0.34.0`
+- Python 3.10+ with `numpy` for `scripts/convert_weights.py` tests
+
+## Quickstart
+
+### Swift Package Manager
+
+```swift
+.package(url: "https://github.com/signalnotnoise/trellis.2-mlx-swift.git", from: "0.1.0")
+```
+
+Then add `.product(name: "TRELLIS2Runtime", package: "trellis.2-mlx-swift")`
+to your target dependencies.
+
+### Build and test
+
+```bash
+./run_tests.sh
+```
+
+Always build and test with `xcodebuild` (plain `swift build` /
+`swift test` omit MLX's Metal shader bundle):
+
+```bash
+xcodebuild build -scheme TRELLIS2CLI -destination 'platform=macOS' -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO
+xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPackagePluginValidation -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+```
+
+### CLI
+
+```bash
+TRELLIS2CLI --help
+TRELLIS2CLI --version
+TRELLIS2CLI --check-bundle <bundle_dir>   # validates manifest + all 8 checkpoints
+```
+
+### Convert checkpoints
+
+```bash
+python3 scripts/convert_weights.py --list-mapping
+python3 scripts/convert_weights.py --pipeline-json path/to/pipeline.json --output ./trellis2_bundle
+```
+
+M0 writes the bundle manifest, `normalization.json`, and `pipeline.json`
+copy. Tensor payload conversion is stubbed until M1 (the converter
+raises a clear `NotImplementedError` rather than copying weights
+unverified).
+
+## Licensing — read this before using weights
+
+- **This code** and the **TRELLIS.2 code + weights** (Microsoft) are
+  MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+- **DINOv3** weights are under Meta's DINOv3 License (not MIT) and are
+  not redistributed here.
+- **RMBG-2.0** (BRIA AI) is a **gated, non-commercial** model. It is
+  not redistributed here, and its license caveat applies to any
+  pipeline that uses it for background removal.
+
+No pretrained weights are included in this repository.
+
+## Name availability (checked 2026-12-22)
+
+`trellis.2-mlx-swift` was free on GitHub (no exact repo), on the Swift
+Package Index (not listed; only unrelated `trellis` matches), and on
+Hugging Face (no `trellis.2-mlx-swift` / `trellis2-mlx-swift` repos).
+Details in [docs/PLAN.md](docs/PLAN.md).
+
+## Documentation
+
+Start at [AGENTS.md](AGENTS.md) — the router — then
+[docs/PLAN.md](docs/PLAN.md) and the
+[docs/wiki/](docs/wiki/01-Architecture-and-Dataflow.md) pages.

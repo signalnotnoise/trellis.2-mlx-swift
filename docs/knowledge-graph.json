@@ -1,0 +1,270 @@
+{
+ "metadata": {
+  "repo": "signalnotnoise/trellis.2-mlx-swift",
+  "generated_at": "2026-12-22",
+  "swift_tools_version": "6.3",
+  "mlx_swift_constraint": "0.33.1..<0.34.0",
+  "platforms": [
+   "macOS 14",
+   "iOS 17",
+   "visionOS 1"
+  ],
+  "notes": [
+   "M0 scaffold (2026-12-22): configuration, pure-Swift sparse/sampler/manifest types, bundle validation, CLI shell, converter mapping. Generation is not implemented; TRELLIS2Runtime.generate throws .notYetImplemented(stage:).",
+   "Dependency direction is one-way into TRELLIS2Runtime; the pure-Swift files have no MLX dependency even though the target links MLX/MLXNN for M1+.",
+   "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
+  ]
+ },
+ "nodes": [
+  {
+   "id": "manifest",
+   "kind": "module",
+   "modules": [
+    "Package.swift"
+   ],
+   "entryPoints": [
+    "Package.swift"
+   ],
+   "dependsOn": [],
+   "usedBy": []
+  },
+  {
+   "id": "runtime-configuration",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/TRELLIS2Configuration.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/TRELLIS2Configuration.swift"
+   ],
+   "dependsOn": [],
+   "usedBy": [
+    "flow-euler-sampler",
+    "pipeline-manifest",
+    "runtime-facade",
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "sparse-tensor",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/SparseTensor.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/SparseTensor.swift"
+   ],
+   "dependsOn": [],
+   "usedBy": [
+    "mesh",
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "flow-euler-sampler",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/FlowEulerSampler.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/FlowEulerSampler.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration"
+   ],
+   "usedBy": [
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "pipeline-manifest",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/PipelineManifest.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/PipelineManifest.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration"
+   ],
+   "usedBy": [
+    "cli",
+    "runtime-facade",
+    "swift-tests",
+    "weight-converter"
+   ]
+  },
+  {
+   "id": "mesh",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/Mesh.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/Mesh.swift"
+   ],
+   "dependsOn": [
+    "sparse-tensor"
+   ],
+   "usedBy": [
+    "runtime-facade"
+   ]
+  },
+  {
+   "id": "runtime-facade",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/TRELLIS2Runtime.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/TRELLIS2Runtime.swift"
+   ],
+   "dependsOn": [
+    "pipeline-manifest",
+    "runtime-configuration",
+    "mesh"
+   ],
+   "usedBy": [
+    "cli",
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "cli",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2CLI/main.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2CLI/main.swift"
+   ],
+   "dependsOn": [
+    "runtime-facade",
+    "pipeline-manifest"
+   ],
+   "usedBy": [
+    "ci"
+   ]
+  },
+  {
+   "id": "weight-converter",
+   "kind": "module",
+   "modules": [
+    "scripts/convert_weights.py"
+   ],
+   "entryPoints": [
+    "scripts/convert_weights.py"
+   ],
+   "dependsOn": [
+    "pipeline-manifest"
+   ],
+   "usedBy": [
+    "converter-tests"
+   ]
+  },
+  {
+   "id": "converter-tests",
+   "kind": "module",
+   "modules": [
+    "scripts/test_convert_weights.py"
+   ],
+   "entryPoints": [
+    "scripts/test_convert_weights.py"
+   ],
+   "dependsOn": [
+    "weight-converter"
+   ],
+   "usedBy": [
+    "ci"
+   ]
+  },
+  {
+   "id": "swift-tests",
+   "kind": "module",
+   "modules": [
+    "Tests/TRELLIS2RuntimeTests/FixtureLoader.swift",
+    "Tests/TRELLIS2RuntimeTests/TRELLIS2ConfigurationTests.swift",
+    "Tests/TRELLIS2RuntimeTests/SparseTensorTests.swift",
+    "Tests/TRELLIS2RuntimeTests/FlowEulerSamplerTests.swift",
+    "Tests/TRELLIS2RuntimeTests/PipelineManifestTests.swift",
+    "Tests/TRELLIS2RuntimeTests/Fixtures/pipeline.json",
+    "Tests/TRELLIS2RuntimeTests/Fixtures/normalization.json"
+   ],
+   "entryPoints": [
+    "Tests/TRELLIS2RuntimeTests/TRELLIS2ConfigurationTests.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration",
+    "sparse-tensor",
+    "flow-euler-sampler",
+    "pipeline-manifest",
+    "runtime-facade"
+   ],
+   "usedBy": [
+    "ci",
+    "run-tests-script"
+   ]
+  },
+  {
+   "id": "ci",
+   "kind": "module",
+   "modules": [
+    ".github/workflows/ci.yml",
+    ".spi.yml"
+   ],
+   "entryPoints": [
+    ".github/workflows/ci.yml"
+   ],
+   "dependsOn": [
+    "cli",
+    "swift-tests",
+    "converter-tests"
+   ],
+   "usedBy": []
+  },
+  {
+   "id": "run-tests-script",
+   "kind": "module",
+   "modules": [
+    "run_tests.sh"
+   ],
+   "entryPoints": [
+    "run_tests.sh"
+   ],
+   "dependsOn": [
+    "swift-tests"
+   ],
+   "usedBy": []
+  },
+  {
+   "id": "docs",
+   "kind": "module",
+   "modules": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "LICENSE",
+    "NOTICE",
+    ".gitignore",
+    "docs/PLAN.md",
+    "docs/CODING-STANDARDS.md",
+    "docs/FILE-STRUCTURE.md",
+    "docs/knowledge-graph.json",
+    "docs/knowledge-graph.md",
+    "docs/wiki/01-Architecture-and-Dataflow.md",
+    "docs/wiki/02-Weights-and-Bundle.md",
+    "docs/wiki/03-Build-CI-and-Testing.md",
+    "docs/wiki/04-Memory-and-Performance.md"
+   ],
+   "entryPoints": [
+    "AGENTS.md",
+    "README.md"
+   ],
+   "dependsOn": [],
+   "usedBy": []
+  }
+ ]
+}

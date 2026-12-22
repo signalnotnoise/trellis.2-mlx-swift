@@ -1,0 +1,309 @@
+import Foundation
+
+// MARK: - Upstream pipeline.json
+
+/// A sampler entry in upstream `pipeline.json`:
+/// `{ "name": ..., "args": { "sigma_min": ... }, "params": { ... } }`.
+public struct PipelineSamplerSpec: Codable, Sendable {
+    public var name: String
+    public var sigmaMin: Double
+    public var params: SamplerParameters
+
+    private enum CodingKeys: String, CodingKey { case name, args, params }
+    private enum ArgsKeys: String, CodingKey { case sigmaMin = "sigma_min" }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        let args = try container.nestedContainer(keyedBy: ArgsKeys.self, forKey: .args)
+        sigmaMin = try args.decode(Double.self, forKey: .sigmaMin)
+        var params = try container.decode(SamplerParameters.self, forKey: .params)
+        params.sigmaMin = sigmaMin
+        self.params = params
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        var args = container.nestedContainer(keyedBy: ArgsKeys.self, forKey: .args)
+        try args.encode(sigmaMin, forKey: .sigmaMin)
+        try container.encode(params, forKey: .params)
+    }
+}
+
+/// A `{ "mean": [...], "std": [...] }` normalization block in `pipeline.json`.
+public struct PipelineNormalization: Codable, Equatable, Sendable {
+    public var mean: [Double]
+    public var std: [Double]
+}
+
+/// A named model reference such as the image conditioner or rembg model:
+/// `{ "name": ..., "args": { "model_name": ... } }`.
+public struct PipelineModelReference: Codable, Equatable, Sendable {
+    public var name: String
+    public var modelName: String
+
+    private enum CodingKeys: String, CodingKey { case name, args }
+    private enum ArgsKeys: String, CodingKey { case modelName = "model_name" }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        let args = try container.nestedContainer(keyedBy: ArgsKeys.self, forKey: .args)
+        modelName = try args.decode(String.self, forKey: .modelName)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        var args = container.nestedContainer(keyedBy: ArgsKeys.self, forKey: .args)
+        try args.encode(modelName, forKey: .modelName)
+    }
+}
+
+/// Decodable mirror of upstream `microsoft/TRELLIS.2-4B` `pipeline.json`.
+///
+/// The upstream file has the shape
+/// `{ "name": "Trellis2ImageTo3DPipeline", "args": { ... } }`, where `args`
+/// holds the checkpoint map, the three samplers, the two SLat
+/// normalizations, the image conditioner and rembg references, and the
+/// default pipeline type.
+public struct PipelineManifest: Codable, Sendable {
+    public var name: String
+    public var models: [String: String]
+    public var sparseStructureSampler: PipelineSamplerSpec
+    public var shapeSLatSampler: PipelineSamplerSpec
+    public var texSLatSampler: PipelineSamplerSpec
+    public var shapeSLatNormalization: PipelineNormalization
+    public var texSLatNormalization: PipelineNormalization
+    public var imageCondModel: PipelineModelReference
+    public var rembgModel: PipelineModelReference
+    public var defaultPipelineType: TRELLIS2PipelineType
+
+    private enum CodingKeys: String, CodingKey { case name, args }
+    private enum ArgsKeys: String, CodingKey {
+        case models
+        case sparseStructureSampler = "sparse_structure_sampler"
+        case shapeSLatSampler = "shape_slat_sampler"
+        case texSLatSampler = "tex_slat_sampler"
+        case shapeSLatNormalization = "shape_slat_normalization"
+        case texSLatNormalization = "tex_slat_normalization"
+        case imageCondModel = "image_cond_model"
+        case rembgModel = "rembg_model"
+        case defaultPipelineType = "default_pipeline_type"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        let args = try container.nestedContainer(keyedBy: ArgsKeys.self, forKey: .args)
+        models = try args.decode([String: String].self, forKey: .models)
+        sparseStructureSampler = try args.decode(PipelineSamplerSpec.self, forKey: .sparseStructureSampler)
+        shapeSLatSampler = try args.decode(PipelineSamplerSpec.self, forKey: .shapeSLatSampler)
+        texSLatSampler = try args.decode(PipelineSamplerSpec.self, forKey: .texSLatSampler)
+        shapeSLatNormalization = try args.decode(PipelineNormalization.self, forKey: .shapeSLatNormalization)
+        texSLatNormalization = try args.decode(PipelineNormalization.self, forKey: .texSLatNormalization)
+        imageCondModel = try args.decode(PipelineModelReference.self, forKey: .imageCondModel)
+        rembgModel = try args.decode(PipelineModelReference.self, forKey: .rembgModel)
+        defaultPipelineType = try args.decode(TRELLIS2PipelineType.self, forKey: .defaultPipelineType)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        var args = container.nestedContainer(keyedBy: ArgsKeys.self, forKey: .args)
+        try args.encode(models, forKey: .models)
+        try args.encode(sparseStructureSampler, forKey: .sparseStructureSampler)
+        try args.encode(shapeSLatSampler, forKey: .shapeSLatSampler)
+        try args.encode(texSLatSampler, forKey: .texSLatSampler)
+        try args.encode(shapeSLatNormalization, forKey: .shapeSLatNormalization)
+        try args.encode(texSLatNormalization, forKey: .texSLatNormalization)
+        try args.encode(imageCondModel, forKey: .imageCondModel)
+        try args.encode(rembgModel, forKey: .rembgModel)
+        try args.encode(defaultPipelineType, forKey: .defaultPipelineType)
+    }
+
+    /// Decodes a `PipelineManifest` from JSON data.
+    public static func decode(from data: Data) throws -> PipelineManifest {
+        try JSONDecoder().decode(PipelineManifest.self, from: data)
+    }
+}
+
+// MARK: - Converted bundle manifest
+
+/// One checkpoint entry in a converted bundle's `manifest.json`.
+public struct BundleModelEntry: Codable, Equatable, Sendable {
+    /// Pipeline model key, e.g. `shape_slat_flow_model_1024`.
+    public var key: String
+    /// File inside the bundle, e.g. `weights/slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors`.
+    public var file: String
+    /// Hugging Face repository the checkpoint came from.
+    public var sourceRepository: String
+    /// Upstream checkpoint stem (file name without extension).
+    public var sourceStem: String
+
+    public init(key: String, file: String, sourceRepository: String, sourceStem: String) {
+        self.key = key
+        self.file = file
+        self.sourceRepository = sourceRepository
+        self.sourceStem = sourceStem
+    }
+}
+
+/// The `manifest.json` written by `scripts/convert_weights.py` at the root
+/// of a converted TRELLIS2 bundle. This format is a compatibility contract:
+/// changing it is a breaking change.
+public struct BundleManifest: Codable, Equatable, Sendable {
+    public var formatVersion: Int
+    public var package: String
+    public var models: [BundleModelEntry]
+
+    public init(formatVersion: Int, package: String, models: [BundleModelEntry]) {
+        self.formatVersion = formatVersion
+        self.package = package
+        self.models = models
+    }
+
+    /// The eight checkpoints a complete TRELLIS.2-4B bundle must contain,
+    /// in upstream `model_names_to_load` order. The sparse-structure
+    /// decoder comes from `microsoft/TRELLIS-image-large`; the other seven
+    /// come from `microsoft/TRELLIS.2-4B`.
+    public static var requiredModels: [BundleModelEntry] {
+        [
+            BundleModelEntry(
+                key: "sparse_structure_flow_model",
+                file: "weights/ss_flow_img_dit_1_3B_64_bf16.safetensors",
+                sourceRepository: "microsoft/TRELLIS.2-4B",
+                sourceStem: "ss_flow_img_dit_1_3B_64_bf16"
+            ),
+            BundleModelEntry(
+                key: "sparse_structure_decoder",
+                file: "weights/ss_dec_conv3d_16l8_fp16.safetensors",
+                sourceRepository: "microsoft/TRELLIS-image-large",
+                sourceStem: "ss_dec_conv3d_16l8_fp16"
+            ),
+            BundleModelEntry(
+                key: "shape_slat_flow_model_512",
+                file: "weights/slat_flow_img2shape_dit_1_3B_512_bf16.safetensors",
+                sourceRepository: "microsoft/TRELLIS.2-4B",
+                sourceStem: "slat_flow_img2shape_dit_1_3B_512_bf16"
+            ),
+            BundleModelEntry(
+                key: "shape_slat_flow_model_1024",
+                file: "weights/slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors",
+                sourceRepository: "microsoft/TRELLIS.2-4B",
+                sourceStem: "slat_flow_img2shape_dit_1_3B_1024_bf16"
+            ),
+            BundleModelEntry(
+                key: "shape_slat_decoder",
+                file: "weights/shape_dec_next_dc_f16c32_fp16.safetensors",
+                sourceRepository: "microsoft/TRELLIS.2-4B",
+                sourceStem: "shape_dec_next_dc_f16c32_fp16"
+            ),
+            BundleModelEntry(
+                key: "tex_slat_flow_model_512",
+                file: "weights/slat_flow_imgshape2tex_dit_1_3B_512_bf16.safetensors",
+                sourceRepository: "microsoft/TRELLIS.2-4B",
+                sourceStem: "slat_flow_imgshape2tex_dit_1_3B_512_bf16"
+            ),
+            BundleModelEntry(
+                key: "tex_slat_flow_model_1024",
+                file: "weights/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.safetensors",
+                sourceRepository: "microsoft/TRELLIS.2-4B",
+                sourceStem: "slat_flow_imgshape2tex_dit_1_3B_1024_bf16"
+            ),
+            BundleModelEntry(
+                key: "tex_slat_decoder",
+                file: "weights/tex_dec_next_dc_f16c32_fp16.safetensors",
+                sourceRepository: "microsoft/TRELLIS.2-4B",
+                sourceStem: "tex_dec_next_dc_f16c32_fp16"
+            ),
+        ]
+    }
+
+    /// The required checkpoint stems, in ``requiredModels`` order.
+    public static var requiredCheckpointStems: [String] {
+        requiredModels.map(\.sourceStem)
+    }
+}
+
+/// The result of checking a bundle directory against ``BundleManifest``'s
+/// required checkpoint list.
+public struct BundleCheckResult: Equatable, Sendable {
+    /// True when the manifest decoded and every required file is present.
+    public var isValid: Bool
+    /// Required checkpoint stems whose files were found.
+    public var presentStems: [String]
+    /// Required checkpoint stems whose files were not found.
+    public var missingStems: [String]
+    /// Human-readable problems (missing manifest, decode failure, ...).
+    public var problems: [String]
+}
+
+extension BundleManifest {
+    /// Loads and decodes `manifest.json` inside `bundleURL`.
+    ///
+    /// - Throws: ``TRELLIS2Error/bundleNotFound(path:)`` when the directory
+    ///   does not exist, ``TRELLIS2Error/manifestMissing(path:)`` when it has
+    ///   no `manifest.json`, and
+    ///   ``TRELLIS2Error/manifestDecodingFailed(reason:)`` when the file
+    ///   cannot be decoded.
+    public static func load(from bundleURL: URL) throws -> BundleManifest {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: bundleURL.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            throw TRELLIS2Error.bundleNotFound(path: bundleURL.path)
+        }
+        let manifestURL = bundleURL.appendingPathComponent("manifest.json")
+        guard FileManager.default.fileExists(atPath: manifestURL.path) else {
+            throw TRELLIS2Error.manifestMissing(path: manifestURL.path)
+        }
+        do {
+            let data = try Data(contentsOf: manifestURL)
+            return try JSONDecoder().decode(BundleManifest.self, from: data)
+        } catch let error as TRELLIS2Error {
+            throw error
+        } catch {
+            throw TRELLIS2Error.manifestDecodingFailed(reason: String(describing: error))
+        }
+    }
+
+    /// Checks a bundle directory: manifest presence and decodability, plus
+    /// presence of every required checkpoint file. Never throws; all
+    /// failures are reported in the returned ``BundleCheckResult``.
+    public static func check(bundleURL: URL) -> BundleCheckResult {
+        var problems: [String] = []
+        var present: [String] = []
+        var missing: [String] = []
+        do {
+            let manifest = try load(from: bundleURL)
+            let declared = Dictionary(uniqueKeysWithValues: manifest.models.map { ($0.key, $0) })
+            for required in requiredModels {
+                guard let entry = declared[required.key] else {
+                    missing.append(required.sourceStem)
+                    problems.append("manifest has no entry for '\(required.key)'")
+                    continue
+                }
+                let fileURL = bundleURL.appendingPathComponent(entry.file)
+                if FileManager.default.fileExists(atPath: fileURL.path) {
+                    present.append(required.sourceStem)
+                } else {
+                    missing.append(required.sourceStem)
+                    problems.append("missing file '\(entry.file)' for '\(required.key)'")
+                }
+            }
+        } catch let error as TRELLIS2Error {
+            problems.append(error.description)
+            missing = requiredCheckpointStems
+        } catch {
+            problems.append(String(describing: error))
+            missing = requiredCheckpointStems
+        }
+        return BundleCheckResult(
+            isValid: problems.isEmpty && missing.isEmpty,
+            presentStems: present,
+            missingStems: missing,
+            problems: problems
+        )
+    }
+}

@@ -1,0 +1,98 @@
+# AGENTS.md
+
+Router for the `trellis.2-mlx-swift` repository. Read the linked docs
+before broad searches.
+
+## Identity and scope
+
+`trellis.2-mlx-swift` is a Swift package: a native Swift + MLX port of
+Microsoft's **TRELLIS.2** image-to-3D model (O-Voxel representation,
+PBR structured latents) for Apple Silicon. Two products with one
+dependency direction: `TRELLIS2Runtime` (library, depends on `MLX` and
+`MLXNN` from `mlx-swift`) ← `TRELLIS2CLI` (executable). Tests live in
+`TRELLIS2RuntimeTests`. Platforms: macOS 14 / iOS 17 / visionOS 1,
+declared once in `Package.swift`. Swift tools 6.3, `mlx-swift`
+`0.33.1..<0.34.0`.
+
+**M0 status (honest):** scaffold + core types only. Configuration,
+sampler schedule math, sparse coordinates, pipeline/bundle manifest
+decoding, and bundle validation are real and tested. **Generation is not
+implemented** — `TRELLIS2Runtime.generate(imageData:)` throws
+`.notYetImplemented(stage:)`. See `docs/PLAN.md` for M1–M4.
+
+Non-goals (the fence — see `docs/PLAN.md`): no training, no CUDA, no
+weights in this repo, and no redistribution of the gated / separately
+licensed DINOv3 or RMBG-2.0 models. This package does inference only.
+
+## Documentation index
+
+- [docs/PLAN.md](docs/PLAN.md): milestones M0–M4 and the decision log
+  (name checks, prior art, license caveats).
+- [docs/CODING-STANDARDS.md](docs/CODING-STANDARDS.md): mandatory coding
+  standards (zero scalar MLX indexing, float32 promotion, strict weight
+  loading).
+- [docs/FILE-STRUCTURE.md](docs/FILE-STRUCTURE.md): canonical repo map.
+- [docs/knowledge-graph.md](docs/knowledge-graph.md): human index for
+  [docs/knowledge-graph.json](docs/knowledge-graph.json).
+- [docs/wiki/01-Architecture-and-Dataflow.md](docs/wiki/01-Architecture-and-Dataflow.md),
+  [02-Weights-and-Bundle.md](docs/wiki/02-Weights-and-Bundle.md),
+  [03-Build-CI-and-Testing.md](docs/wiki/03-Build-CI-and-Testing.md),
+  [04-Memory-and-Performance.md](docs/wiki/04-Memory-and-Performance.md).
+
+## Mandatory `xcodebuild` rule (never `swift build` or `swift test`)
+
+Always build and run tests with `xcodebuild` via `run_tests.sh`:
+
+```bash
+./run_tests.sh
+xcodebuild build -scheme TRELLIS2CLI -destination 'platform=macOS' -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO
+xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPackagePluginValidation -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+```
+
+Plain `swift build` and `swift test` omit MLX's compiled Metal shader
+library (`default.metallib`). CI (`.github/workflows/ci.yml`) is
+GitHub-hosted (`macos-26`, Xcode 26.5) and is the compiler of record,
+plus an Ubuntu job running the Python converter tests.
+
+## Architecture layout
+
+Every runtime file lives in `Sources/TRELLIS2Runtime/`:
+
+- Configuration, sampler presets, SLat normalization, typed errors:
+  `TRELLIS2Configuration.swift`
+- Pure-Swift sparse coordinates / tensor (no MLX): `SparseTensor.swift`
+- Pure-Swift Flow-Euler schedule + guidance-interval math (no MLX):
+  `FlowEulerSampler.swift`
+- Upstream `pipeline.json` decoding + bundle manifest / bundle check:
+  `PipelineManifest.swift`
+- Output value types (`Mesh`, `MeshWithVoxel`, PBR layout): `Mesh.swift`
+- Facade (bundle validation; generation is an M1+ stub):
+  `TRELLIS2Runtime.swift`
+- CLI executable (`--help`, `--version`, `--check-bundle`):
+  `Sources/TRELLIS2CLI/main.swift`
+- Weight conversion (mapping table is real; tensor payload conversion
+  is an M1 stub): `scripts/convert_weights.py`
+
+## Converter & docs checks
+
+Run before finishing any change:
+
+```bash
+python3 -m unittest scripts/test_convert_weights.py
+```
+
+## Zero-drift rule
+
+A commit that adds, moves, renames, or changes files or public APIs must
+update, in that same commit:
+
+- [docs/FILE-STRUCTURE.md](docs/FILE-STRUCTURE.md) when the tree changes,
+- [docs/knowledge-graph.json](docs/knowledge-graph.json) and
+  [docs/knowledge-graph.md](docs/knowledge-graph.md) — every added file
+  gets a node (or joins an existing node's `modules`),
+- the affected `docs/wiki/*.md` pages,
+- [docs/PLAN.md](docs/PLAN.md) when a decision changes or a milestone
+  moves.
+
+Process is **Implement → Test → Document**. No done claim without test
+evidence (CI run or local output) and updated docs.

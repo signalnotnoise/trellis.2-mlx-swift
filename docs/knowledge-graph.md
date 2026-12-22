@@ -1,0 +1,71 @@
+# Knowledge graph — trellis.2-mlx-swift
+
+Human index for [knowledge-graph.json](knowledge-graph.json). Standards:
+[CODING-STANDARDS.md](CODING-STANDARDS.md). Router:
+[../AGENTS.md](../AGENTS.md). Design: [PLAN.md](PLAN.md). Platforms:
+macOS 14, iOS 17, visionOS 1 (package deployment targets).
+
+Update rule: any commit that adds, moves, renames, or changes a file or
+public API updates this graph, [FILE-STRUCTURE.md](FILE-STRUCTURE.md),
+and the affected wiki pages **in the same commit**. A file that exists
+but is in no node is drift. Pairwise consistency (`dependsOn` ↔
+`usedBy`) is verified programmatically; M0 check: **zero violations**,
+every file in the tree belongs to a node.
+
+## Shape
+
+```mermaid
+flowchart TD
+  manifest["Package.swift (TRELLIS2)"]
+  config["runtime-configuration"]
+  sparse["sparse-tensor"]
+  sampler["flow-euler-sampler"]
+  pipe["pipeline-manifest"]
+  mesh["mesh"]
+  facade["runtime-facade"]
+  cli["cli (TRELLIS2CLI)"]
+  converter["weight-converter"]
+  ctests["converter-tests"]
+  stests["swift-tests"]
+  ci["ci"]
+  run["run-tests-script"]
+  docs["docs"]
+  sampler --> config
+  pipe --> config
+  mesh --> sparse
+  facade --> pipe
+  facade --> config
+  facade --> mesh
+  cli --> facade
+  cli --> pipe
+  converter --> pipe
+  ctests --> converter
+  stests --> config
+  stests --> sparse
+  stests --> sampler
+  stests --> pipe
+  stests --> facade
+  ci --> cli
+  ci --> stests
+  ci --> ctests
+  run --> stests
+```
+
+## Where to find things
+
+| Task | Location |
+| --- | --- |
+| Package manifest, platforms, mlx-swift pin | `Package.swift` (node `manifest`) |
+| Sampler presets, normalization vectors, typed errors | `Sources/TRELLIS2Runtime/TRELLIS2Configuration.swift` (node `runtime-configuration`) |
+| Sparse coordinates / canonicalization | `Sources/TRELLIS2Runtime/SparseTensor.swift` (node `sparse-tensor`) |
+| Flow-Euler schedule + guidance interval | `Sources/TRELLIS2Runtime/FlowEulerSampler.swift` (node `flow-euler-sampler`) |
+| pipeline.json decoding, bundle manifest + check | `Sources/TRELLIS2Runtime/PipelineManifest.swift` (node `pipeline-manifest`) |
+| Mesh / MeshWithVoxel / PBR layout | `Sources/TRELLIS2Runtime/Mesh.swift` (node `mesh`) |
+| Facade, bundle-validating init, generate stub | `Sources/TRELLIS2Runtime/TRELLIS2Runtime.swift` (node `runtime-facade`) |
+| CLI behaviour and exit codes | `Sources/TRELLIS2CLI/main.swift` (node `cli`) |
+| Checkpoint mapping + bundle writing | `scripts/convert_weights.py` (node `weight-converter`) |
+| Converter tests | `scripts/test_convert_weights.py` (node `converter-tests`) |
+| Swift tests + fixtures | `Tests/TRELLIS2RuntimeTests/` (node `swift-tests`) |
+| CI and SPI configuration | `.github/workflows/ci.yml`, `.spi.yml` (node `ci`) |
+| Local test entry point | `run_tests.sh` (node `run-tests-script`) |
+| All prose documentation | Root docs + `docs/` (node `docs`) |

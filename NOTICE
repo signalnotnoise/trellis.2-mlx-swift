@@ -1,0 +1,43 @@
+TRELLIS.2 MLX Swift runtime
+Copyright (c) 2026 Ismael Alex Otero
+Licensed under the MIT License; see LICENSE.
+
+This repository is an independent Swift port of Microsoft's TRELLIS.2
+image-to-3D inference pipeline onto Apple's MLX Swift framework. It is
+not affiliated with or endorsed by Microsoft, Meta AI, BRIA AI, or
+Apple Inc.
+
+Third-party software and models this package builds on — note that the
+licenses differ and must be kept separate:
+
+1. TRELLIS.2 (Microsoft Corporation)
+   https://github.com/microsoft/TRELLIS.2
+   https://huggingface.co/microsoft/TRELLIS.2-4B
+   Code and model weights: MIT License, Copyright (c) Microsoft
+   Corporation. The sparse-structure decoder checkpoint also comes from
+   microsoft/TRELLIS-image-large, likewise MIT.
+
+2. DINOv3 ViT-L/16 image conditioner (Meta AI)
+   https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m
+   Licensed under the DINOv3 License (Meta's custom model license — NOT
+   MIT). This package does not redistribute DINOv3 weights; obtain them
+   from Meta under that license.
+
+3. RMBG-2.0 background removal / BiRefNet (BRIA AI)
+   https://huggingface.co/briaai/RMBG-2.0
+   Gated model, licensed for non-commercial use only under BRIA's
+   terms. This package does not redistribute RMBG-2.0 weights; obtain
+   them from BRIA under that license and do not use them commercially.
+
+4. MLX and mlx-swift (Apple Inc.)
+   https://github.com/ml-explore/mlx
+   https://github.com/ml-explore/mlx-swift
+   MIT License, Copyright (c) 2023 Apple Inc.
+   Used as a Swift package dependency. Not vendored.
+
+Model weights:
+No pretrained weights are included in this repository. Use
+scripts/convert_weights.py to convert upstream checkpoints into a
+bundle before calling TRELLIS2Runtime. Converted TRELLIS.2 weights
+remain under Microsoft's MIT License; the DINOv3 and RMBG-2.0
+components above keep their own licenses in any combined bundle.

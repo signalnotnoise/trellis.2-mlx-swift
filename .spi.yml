@@ -1,0 +1,11 @@
+version: 1
+builder:
+  configs:
+    - platform: macos-spm
+      documentation_targets: [TRELLIS2Runtime]
+    - platform: macos-xcodebuild
+      scheme: TRELLIS2-Package
+    - platform: ios
+      scheme: TRELLIS2-Package
+    - platform: visionos
+      scheme: TRELLIS2-Package

@@ -1,0 +1,42 @@
+# 04 — Memory and Performance
+
+This page records what is known at M0 and what M1–M4 must measure.
+Nothing here is a measured result for this package yet.
+
+## Why this model is heavy
+
+TRELLIS.2-4B is a ~4B-parameter model. Three flow transformers at
+1536 model channels × 30 blocks run per generation, plus two VAE
+decoders, the DINOv3 ViT-L conditioner, and a sparse voxel grid whose
+token count grows with resolution (upstream caps it at
+`max_num_tokens` 49152 by default). At bf16/fp16 the upstream
+checkpoints alone are multiple GB; that size is the reason
+quantization is a first-class milestone (M4) rather than an
+afterthought — Alex's stated goal for this port is quantized weights
+that are not as big and run well on MLX.
+
+## Standing rules for M1+
+
+- Keep activations for a stage only as long as the stage needs them;
+  release stage outputs before the next stage's flow loop (upstream's
+  `low_vram` mode is the reference behaviour).
+- Accumulate sampler state in float32 (see
+  `docs/CODING-STANDARDS.md` §3) even when model weights are bf16/fp16;
+  memory saved by keeping the *state* in half precision is not worth
+  the numerical risk.
+- Sparse work must stay sparse: never densify the O-Voxel grid at
+  output resolution (1024³ dense is not a plan). `SparseTensor`
+  canonical coordinates exist so stage code can rely on sorted,
+  duplicate-free input.
+- Measure before optimizing: report peak memory and wall time per
+  stage from real runs on Apple Silicon, and record them here in the
+  same commit that changes performance-relevant code.
+
+## M4 quantization notes
+
+Quantization targets the flow transformers first (largest, bf16),
+with the fp16 decoders second. Any quantized bundle must keep the
+bundle format contract (`docs/wiki/02-Weights-and-Bundle.md`) and
+record its quantization scheme in `manifest.json` metadata when it
+lands — that field does not exist at formatVersion 1 and adding it is
+part of the M4 design, not an M0 claim.

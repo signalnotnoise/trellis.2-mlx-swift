@@ -1,0 +1,55 @@
+# FILE-STRUCTURE — trellis.2-mlx-swift
+
+Canonical map of the tree at M0. One line per meaningful file or
+directory. If a file exists and is not listed here, that is drift —
+fix it in the same commit (zero-drift rule, `AGENTS.md`).
+
+```
+trellis.2-mlx-swift/
+├── .github/workflows/ci.yml        # GitHub-hosted CI: macOS xcodebuild build+test, Ubuntu converter tests
+├── .gitignore                      # Build products, weights/bundles, exported 3D outputs
+├── .spi.yml                        # Swift Package Index: TRELLIS2Runtime docs, TRELLIS2-Package schemes
+├── AGENTS.md                       # Router: identity, xcodebuild rule, architecture, zero-drift rule
+├── CHANGELOG.md                    # Release notes (0.1.0 M0, unreleased)
+├── CLAUDE.md                       # One-line pointer to AGENTS.md
+├── CONTRIBUTING.md                 # Build/test workflow and coding rules for contributors
+├── LICENSE                         # MIT, Copyright (c) 2026 Ismael Alex Otero
+├── NOTICE                          # Upstream attribution; TRELLIS.2 / DINOv3 / RMBG-2.0 licenses separated
+├── Package.swift                   # Package TRELLIS2: TRELLIS2Runtime + TRELLIS2CLI, mlx-swift 0.33.1..<0.34.0
+├── README.md                       # Overview, honest M0 status, quickstart, licensing
+├── run_tests.sh                    # xcodebuild test runner (never swift test — metallib rule)
+├── Sources/
+│   ├── TRELLIS2Runtime/
+│   │   ├── TRELLIS2Configuration.swift  # Pipeline types, sampler presets, SLat normalization, TRELLIS2Error
+│   │   ├── SparseTensor.swift           # Pure-Swift sparse coordinates, canonical sort + dedup
+│   │   ├── FlowEulerSampler.swift       # Pure-Swift rescaled schedule + guidance-interval math
+│   │   ├── PipelineManifest.swift       # pipeline.json decoding, BundleManifest + bundle check (8 ckpts)
+│   │   ├── Mesh.swift                   # Mesh / MeshWithVoxel value types, PBR attribute layout
+│   │   └── TRELLIS2Runtime.swift        # Facade: bundle-validating init, generate() M1+ stub
+│   └── TRELLIS2CLI/
+│       └── main.swift                   # --help, --version, --check-bundle <dir>
+├── Tests/
+│   └── TRELLIS2RuntimeTests/
+│       ├── FixtureLoader.swift          # Loads Fixtures/ via #filePath
+│       ├── TRELLIS2ConfigurationTests.swift  # Presets, raw values, normalization vs fixture
+│       ├── SparseTensorTests.swift      # Canonicalization, dedup, ordering
+│       ├── FlowEulerSamplerTests.swift  # Schedule, warp formula, guidance predicate, Euler step
+│       ├── PipelineManifestTests.swift  # Fixture decoding, bundle check, honest stub error
+│       └── Fixtures/
+│           ├── pipeline.json            # Verbatim copy of microsoft/TRELLIS.2-4B pipeline.json
+│           └── normalization.json       # Shape/tex mean+std extracted from pipeline.json
+├── scripts/
+│   ├── convert_weights.py          # Checkpoint mapping (8), manifest/normalization writing; payload stub
+│   └── test_convert_weights.py     # unittest for the mapping, manifest, header reading, stub
+└── docs/
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D7
+    ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
+    ├── FILE-STRUCTURE.md           # This file
+    ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)
+    ├── knowledge-graph.md          # Human index for the knowledge graph
+    └── wiki/
+        ├── 01-Architecture-and-Dataflow.md  # Dependency direction, pipeline stages
+        ├── 02-Weights-and-Bundle.md         # 8 checkpoints, bundle layout contract
+        ├── 03-Build-CI-and-Testing.md       # xcodebuild rule, CI jobs, test inventory
+        └── 04-Memory-and-Performance.md     # Memory posture, M4 quantization notes
+```

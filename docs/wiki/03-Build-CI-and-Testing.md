@@ -1,0 +1,49 @@
+# 03 — Build, CI, and Testing
+
+## The xcodebuild rule
+
+Never `swift build` / `swift test`: they omit MLX's `default.metallib`
+and the GPU stream fails to initialise. Always:
+
+```bash
+./run_tests.sh
+xcodebuild build -scheme TRELLIS2CLI -destination 'platform=macOS' -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO
+xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPackagePluginValidation -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+```
+
+## CI
+
+`.github/workflows/ci.yml` has two jobs:
+
+- **macos** — GitHub-hosted `macos-26`, Xcode 26.5 selected explicitly,
+  Metal toolchain ensured, `xcodebuild build` for `TRELLIS2CLI` and
+  `xcodebuild test` for the `TRELLIS2-Package` scheme.
+- **docs** — Ubuntu: installs numpy and runs
+  `python3 -m unittest scripts/test_convert_weights.py`.
+
+CI is the compiler of record. (The M0 scaffold was authored on a Linux
+VM with no Swift toolchain; the Swift suite is unverified until the
+first CI run or a Studio build.)
+
+## Tests
+
+Swift (`Tests/TRELLIS2RuntimeTests/`), all deterministic — no network,
+no weights, no live model:
+
+- `TRELLIS2ConfigurationTests` — exact sampler presets, pipeline-type
+  raw values and sparse-structure resolutions, normalization vectors
+  against `Fixtures/normalization.json`, normalize/denormalize round trip.
+- `SparseTensorTests` — canonical sort, dedup keeping the first feature
+  row, ordering.
+- `FlowEulerSamplerTests` — schedule endpoints/monotonicity, the
+  `rescale_t` warp against the upstream formula, guidance-interval
+  inclusivity, the Euler update.
+- `PipelineManifestTests` — decoding `Fixtures/pipeline.json` (a copy
+  of upstream), decoded presets == Swift presets, required checkpoint
+  stems, bundle check on missing/complete/incomplete bundles, and the
+  honest `generate()` stub error.
+
+Python (`scripts/test_convert_weights.py`): mapping-table integrity,
+agreement with upstream `pipeline.json`, manifest shape, exact
+normalization extraction, bundle writing, safetensors header reading,
+and the honest converter stub.

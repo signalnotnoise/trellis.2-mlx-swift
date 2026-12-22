@@ -1,0 +1,23 @@
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+.derivedData/
+*.xcresult
+*.xcworkspace
+xcuserdata/
+Packages/
+__pycache__/
+*.pyc
+default.profraw
+
+# Converted weights and bundles are not committed.
+*.safetensors
+weights/
+trellis2_weights/
+bundles/
+
+# Exported 3D outputs.
+*.glb
+*.ply
+*.spz

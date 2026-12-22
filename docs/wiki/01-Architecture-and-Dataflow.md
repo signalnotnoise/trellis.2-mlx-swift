@@ -1,0 +1,55 @@
+# 01 — Architecture and Dataflow
+
+## Dependency direction
+
+```
+TRELLIS2Runtime (MLX + MLXNN)  <-  TRELLIS2CLI
+                               <-  TRELLIS2RuntimeTests
+```
+
+One direction only. The CLI and the tests depend on the runtime; the
+runtime depends on nothing else in this package.
+
+Inside `TRELLIS2Runtime`, the M0 files split into two layers:
+
+- **Pure Swift, no MLX** — `TRELLIS2Configuration.swift`,
+  `SparseTensor.swift`, `FlowEulerSampler.swift`,
+  `PipelineManifest.swift`, `Mesh.swift`. These are testable without a
+  GPU and carry every upstream constant.
+- **Facade** — `TRELLIS2Runtime.swift`: validates a bundle and (M1+)
+  will own the model stages. At M0 `generate(imageData:)` throws
+  `.notYetImplemented(stage: .sparseStructure)`.
+
+## Upstream dataflow (what M1–M3 will implement)
+
+```
+image
+  -> BiRefNet rembg (briaai/RMBG-2.0)                [gated, non-commercial]
+  -> DINOv3 ViT-L/16 conditioner (1024 channels)     [DINOv3 License]
+  -> sparse structure flow (8ch, 1536 wide, 30 blocks, bf16)
+       + sparse structure decoder (fp16)  -> sparse coords (O-Voxel grid)
+  -> shape SLat flow 512 -> (cascade) 1024 (32ch)
+       + FlexiDualGridVaeDecoder (res 256, fp16)     -> mesh geometry
+  -> tex SLat flow 512 / 1024 (64ch in, 32ch out)
+       + SparseUnetVaeDecoder (6ch PBR out, fp16)    -> PBR attrs
+  -> MeshWithVoxel -> GLB export (M3)
+```
+
+Sparse 3D VAE downsamples 16×. Pipeline types: `512`, `1024`,
+`1024_cascade` (default), `1536_cascade`; the sparse-structure grid
+resolution per type is 32 / 64 / 32 / 32 (upstream `run()`).
+
+## Samplers
+
+All three stages use `FlowEulerGuidanceIntervalSampler`
+(sigma_min 1e-5): the rescaled timestep schedule and the
+guidance-interval predicate are already implemented in pure Swift in
+`FlowEulerSampler.swift`; the per-stage presets live in
+`SamplerParameters` (`.sparseStructure`, `.shapeSLat`, `.texSLat`).
+
+## Normalization
+
+Shape and tex SLats are normalized with the exact 32-channel mean/std
+vectors from upstream `pipeline.json` (`SLatNormalization.shape` /
+`.tex`). Changing them is a breaking change (see
+`docs/CODING-STANDARDS.md` §8).
