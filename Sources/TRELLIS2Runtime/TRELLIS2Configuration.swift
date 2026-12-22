@@ -102,6 +102,16 @@ public struct SamplerParameters: Equatable, Codable, Sendable {
         guidanceInterval = interval[0]...interval[1]
         rescaleT = try container.decode(Double.self, forKey: .rescaleT)
         sigmaMin = try container.decodeIfPresent(Double.self, forKey: .sigmaMin) ?? 1e-5
+        try validate()
+    }
+
+    func validate() throws {
+        guard steps > 0, steps < Int.max, rescaleT.isFinite, rescaleT > 0,
+              (0...1).contains(sigmaMin), guidanceStrength.isFinite,
+              (0...1).contains(guidanceRescale),
+              guidanceInterval.lowerBound >= 0, guidanceInterval.upperBound <= 1 else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "invalid Flow-Euler schedule or guidance")
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -153,6 +163,24 @@ public struct SLatNormalization: Equatable, Codable, Sendable {
                      "SLat normalization requires exactly 32 channels")
         self.mean = mean
         self.std = std
+    }
+
+    /// Decodes 32 finite means and positive scales, throwing invalidConfiguration
+    /// for vectors that cannot be used for Float32 normalization.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        mean = try container.decode([Float].self, forKey: .mean)
+        std = try container.decode([Float].self, forKey: .std)
+        try Self.validate(mean: mean, std: std)
+    }
+
+    static func validate<T: BinaryFloatingPoint>(mean: [T], std: [T]) throws {
+        guard mean.count == channelCount, std.count == channelCount,
+              mean.allSatisfy({ Float($0).isFinite }),
+              std.allSatisfy({ Float($0).isFinite && Float($0) > 0 }) else {
+            throw TRELLIS2Error.invalidConfiguration(
+                reason: "expected 32 finite SLat means and 32 positive finite scales")
+        }
     }
 
     /// Normalizes one latent vector: `(x - mean) / std`, channel by channel.
@@ -259,6 +287,18 @@ public struct TRELLIS2Configuration: Equatable, Sendable {
         self.texSLatNormalization = texSLatNormalization
         self.seed = seed
         self.maxNumTokens = maxNumTokens
+    }
+
+    func validate() throws {
+        guard maxNumTokens > 0 else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "maxNumTokens must be positive")
+        }
+        for sampler in [sparseStructureSampler, shapeSLatSampler, texSLatSampler] {
+            try sampler.validate()
+        }
+        for vector in [shapeSLatNormalization, texSLatNormalization] {
+            try SLatNormalization.validate(mean: vector.mean, std: vector.std)
+        }
     }
 
     /// The configuration described by upstream `pipeline.json`.

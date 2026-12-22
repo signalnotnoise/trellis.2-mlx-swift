@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Facade for the TRELLIS.2 MLX runtime.
@@ -26,17 +27,14 @@ public struct TRELLIS2Runtime: Sendable {
     ///   ``TRELLIS2Error/manifestDecodingFailed(reason:)`` when the bundle
     ///   or its manifest is unusable, and
     ///   ``TRELLIS2Error/missingCheckpoint(stem:)`` for the first required
-    ///   checkpoint file that is absent.
+    ///   checkpoint file that is absent. Invalid sampler, token or normalization
+    ///   settings throw TRELLIS2Error.invalidConfiguration before file access.
     public init(bundleURL: URL, configuration: TRELLIS2Configuration = .upstreamDefault) throws {
+        try configuration.validate()
         let manifest = try BundleManifest.load(from: bundleURL)
-        let check = BundleManifest.check(bundleURL: bundleURL)
+        let check = manifest.checkFiles(in: bundleURL)
         if let firstMissing = check.missingStems.first {
             throw TRELLIS2Error.missingCheckpoint(stem: firstMissing)
-        }
-        guard check.isValid else {
-            throw TRELLIS2Error.manifestDecodingFailed(
-                reason: check.problems.joined(separator: "; ")
-            )
         }
         self.bundleURL = bundleURL
         self.manifest = manifest
@@ -49,6 +47,12 @@ public struct TRELLIS2Runtime: Sendable {
     /// ``TRELLIS2Error/notYetImplemented(stage:)`` naming the first stage
     /// that has no implementation (sparse structure, M1).
     public func generate(imageData: Data) throws -> MeshWithVoxel {
+        throw TRELLIS2Error.notYetImplemented(stage: .sparseStructure)
+    }
+
+    /// Accepts an upright first frame from a host decoder without re-encoding.
+    /// Always throws ``TRELLIS2Error/notYetImplemented(stage:)`` at M0.
+    public func generate(image: CGImage) throws -> MeshWithVoxel {
         throw TRELLIS2Error.notYetImplemented(stage: .sparseStructure)
     }
 }

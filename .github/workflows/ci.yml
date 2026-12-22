@@ -59,6 +59,9 @@ jobs:
             -derivedDataPath "${derived}" \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Test MLX3D provider
+        run: ./run_tests.sh --provider
+
   docs:
     name: Python converter tests
     runs-on: ubuntu-latest

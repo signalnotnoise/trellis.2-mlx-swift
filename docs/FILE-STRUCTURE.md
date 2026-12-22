@@ -18,6 +18,10 @@ trellis.2-mlx-swift/
 ├── Package.swift                   # Package TRELLIS2: TRELLIS2Runtime + TRELLIS2CLI, mlx-swift 0.33.1..<0.34.0
 ├── README.md                       # Overview, honest M0 status, quickstart, licensing
 ├── run_tests.sh                    # xcodebuild test runner (never swift test — metallib rule)
+├── Integrations/MLX3D/
+│   ├── Package.swift               # Local adapter package targeting MLX3DRuntime 0.5.x
+│   ├── Sources/TRELLIS2Provider/TRELLIS2Provider.swift         # Session adapter and geometry conversion
+│   └── Tests/TRELLIS2ProviderTests/TRELLIS2ProviderTests.swift # Session and mesh tests
 ├── Sources/
 │   ├── TRELLIS2Runtime/
 │   │   ├── TRELLIS2Configuration.swift  # Pipeline types, sampler presets, SLat normalization, TRELLIS2Error

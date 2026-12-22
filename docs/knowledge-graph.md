@@ -36,6 +36,10 @@ flowchart TD
   facade --> pipe
   facade --> config
   facade --> mesh
+  provider["mlx3d-provider"] --> facade
+  provider --> mesh
+  ci --> provider
+  run --> provider
   cli --> facade
   cli --> pipe
   converter --> pipe
@@ -62,6 +66,7 @@ flowchart TD
 | pipeline.json decoding, bundle manifest + check | `Sources/TRELLIS2Runtime/PipelineManifest.swift` (node `pipeline-manifest`) |
 | Mesh / MeshWithVoxel / PBR layout | `Sources/TRELLIS2Runtime/Mesh.swift` (node `mesh`) |
 | Facade, bundle-validating init, generate stub | `Sources/TRELLIS2Runtime/TRELLIS2Runtime.swift` (node `runtime-facade`) |
+| Optional MLX3D adapter and tests | `Integrations/MLX3D/` (node `mlx3d-provider`) |
 | CLI behaviour and exit codes | `Sources/TRELLIS2CLI/main.swift` (node `cli`) |
 | Checkpoint mapping + bundle writing | `scripts/convert_weights.py` (node `weight-converter`) |
 | Converter tests | `scripts/test_convert_weights.py` (node `converter-tests`) |

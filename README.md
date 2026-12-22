@@ -16,6 +16,12 @@ stage runs yet.** `TRELLIS2Runtime.generate(imageData:)` throws
 M2 shape SLat → M3 texture SLat + O-Voxel→GLB decode → M4 quantization
 (see [docs/PLAN.md](docs/PLAN.md)).
 
+## Experimental MLX3D integration
+
+The [local adapter](Integrations/MLX3D) targets MLX3DRuntime 0.5.x.
+It can register, validate a bundle and route one image to the M0 stub.
+Generation remains unavailable. See the [registration example](docs/wiki/01-Architecture-and-Dataflow.md#optional-mlx3d-provider).
+
 ## The upstream pipeline
 
 TRELLIS.2 (`microsoft/TRELLIS.2-4B`, MIT) generates a PBR mesh from one

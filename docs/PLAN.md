@@ -106,3 +106,8 @@ microsoft/TRELLIS.2-4B pipeline.json)
 - **D7 (2026-12-22) Honest stubs.** Converter tensor-payload conversion
   and `generate(imageData:)` raise/throw explicitly. Nothing in M0
   pretends to generate a mesh.
+- **D8 (2026-12-22) Provider preparation at M0.** Keep the MLX3DRuntime
+  0.5.x adapter in a separate local package. The root product has no
+  dependency on the host or its built-in models. Opt-in registration
+  exercises request routing before inference exists. Usable generation,
+  material export and production integration remain future milestones.

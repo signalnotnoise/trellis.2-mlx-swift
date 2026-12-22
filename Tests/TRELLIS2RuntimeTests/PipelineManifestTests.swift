@@ -41,6 +41,32 @@ final class PipelineManifestTests: XCTestCase {
         }
     }
 
+    func testRejectsInvalidPipelineParameters() throws {
+        var pipeline = try decodeFixture()
+        pipeline.shapeSLatNormalization.std[0] = 0
+        let invalidScale = try JSONEncoder().encode(pipeline)
+        pipeline = try decodeFixture()
+        pipeline.texSLatSampler.params.steps = 0
+        let invalidSteps = try JSONEncoder().encode(pipeline)
+        for data in [invalidScale, invalidSteps, Data()] {
+            XCTAssertThrowsError(try PipelineManifest.decode(from: data)) { error in
+                XCTAssertTrue(error is TRELLIS2Error)
+            }
+        }
+    }
+
+    func testRuntimeRechecksMutableConfigurationBeforeLoading() {
+        var configuration = TRELLIS2Configuration.upstreamDefault
+        configuration.texSLatNormalization.mean = []
+        XCTAssertThrowsError(try TRELLIS2Runtime(
+            bundleURL: FileManager.default.temporaryDirectory, configuration: configuration)
+        ) { error in
+            guard case TRELLIS2Error.invalidConfiguration = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+    }
+
     func testRequiredCheckpointStems() {
         XCTAssertEqual(BundleManifest.requiredCheckpointStems, [
             "ss_flow_img_dit_1_3B_64_bf16",
@@ -89,6 +115,54 @@ final class PipelineManifestTests: XCTestCase {
         let runtime = try TRELLIS2Runtime(bundleURL: root)
         XCTAssertThrowsError(try runtime.generate(imageData: Data())) { error in
             XCTAssertEqual(error as? TRELLIS2Error, .notYetImplemented(stage: .sparseStructure))
+        }
+    }
+
+    func testRejectsDirectoryAndEscapingCheckpointLink() throws {
+        let fm = FileManager.default
+        let parent = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = parent.appendingPathComponent("bundle")
+        let models = BundleManifest.requiredModels
+        let directory = root.appendingPathComponent(models[0].file)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: parent) }
+        let outside = parent.appendingPathComponent("outside")
+        try Data().write(to: outside)
+        try fm.createSymbolicLink(at: root.appendingPathComponent(models[1].file),
+                                  withDestinationURL: outside)
+        let manifest = BundleManifest(formatVersion: 1, package: "TRELLIS2", models: models)
+        try JSONEncoder().encode(manifest).write(to: root.appendingPathComponent("manifest.json"))
+        for model in models.dropFirst(2) {
+            try Data().write(to: root.appendingPathComponent(model.file))
+        }
+        let check = BundleManifest.check(bundleURL: root)
+        XCTAssertEqual(check.missingStems, models.prefix(2).map(\.sourceStem))
+        XCTAssertThrowsError(try TRELLIS2Runtime(bundleURL: root)) { error in
+            XCTAssertEqual(error as? TRELLIS2Error, .missingCheckpoint(stem: models[0].sourceStem))
+        }
+    }
+
+    func testInvalidManifestEntriesFailWithoutTrapping() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let models = BundleManifest.requiredModels
+        var escaped = models
+        escaped[0].file = "../outside.safetensors"
+        for manifest in [
+            BundleManifest(formatVersion: 1, package: "TRELLIS2", models: models + [models[0]]),
+            BundleManifest(formatVersion: 2, package: "TRELLIS2", models: models),
+            BundleManifest(formatVersion: 1, package: "other", models: models),
+            BundleManifest(formatVersion: 1, package: "TRELLIS2", models: escaped),
+        ] {
+            try JSONEncoder().encode(manifest).write(to: root.appendingPathComponent("manifest.json"))
+            XCTAssertFalse(BundleManifest.check(bundleURL: root).isValid)
+            XCTAssertThrowsError(try TRELLIS2Runtime(bundleURL: root)) { error in
+                guard case TRELLIS2Error.manifestDecodingFailed = error else {
+                    return XCTFail("Unexpected error: \(error)")
+                }
+            }
         }
     }
 

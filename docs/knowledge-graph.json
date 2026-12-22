@@ -108,7 +108,8 @@
     "sparse-tensor"
    ],
    "usedBy": [
-    "runtime-facade"
+    "runtime-facade",
+    "mlx3d-provider"
    ]
   },
   {
@@ -127,7 +128,8 @@
    ],
    "usedBy": [
     "cli",
-    "swift-tests"
+    "swift-tests",
+    "mlx3d-provider"
    ]
   },
   {
@@ -219,7 +221,8 @@
    "dependsOn": [
     "cli",
     "swift-tests",
-    "converter-tests"
+    "converter-tests",
+    "mlx3d-provider"
    ],
    "usedBy": []
   },
@@ -233,7 +236,8 @@
     "run_tests.sh"
    ],
    "dependsOn": [
-    "swift-tests"
+    "swift-tests",
+    "mlx3d-provider"
    ],
    "usedBy": []
   },
@@ -265,6 +269,26 @@
    ],
    "dependsOn": [],
    "usedBy": []
+  },
+  {
+   "id": "mlx3d-provider",
+   "kind": "module",
+   "modules": [
+    "Integrations/MLX3D/Package.swift",
+    "Integrations/MLX3D/Sources/TRELLIS2Provider/TRELLIS2Provider.swift",
+    "Integrations/MLX3D/Tests/TRELLIS2ProviderTests/TRELLIS2ProviderTests.swift"
+   ],
+   "entryPoints": [
+    "Integrations/MLX3D/Sources/TRELLIS2Provider/TRELLIS2Provider.swift"
+   ],
+   "dependsOn": [
+    "runtime-facade",
+    "mesh"
+   ],
+   "usedBy": [
+    "ci",
+    "run-tests-script"
+   ]
   }
  ]
 }

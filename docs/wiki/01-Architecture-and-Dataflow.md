@@ -53,3 +53,33 @@ Shape and tex SLats are normalized with the exact 32-channel mean/std
 vectors from upstream `pipeline.json` (`SLatNormalization.shape` /
 `.tex`). Changing them is a breaking change (see
 `docs/CODING-STANDARDS.md` §8).
+
+## Optional MLX3D provider
+
+Add the local package at `Integrations/MLX3D` from a full checkout.
+It references the root package by relative path. Import the adapter
+and MLX3DRuntime in a host that uses the 0.5.x provider API.
+
+```swift
+import Foundation
+import MLX3DRuntime
+import TRELLIS2Provider
+
+func prepare(bundleURL: URL) async throws -> (MLX3DSession, MLX3DProviderKey) {
+    let session = MLX3DSession()
+    try await session.register(TRELLIS2Provider.self)
+    let key = MLX3DProviderKey(id: TRELLIS2Provider.descriptor.id, bundleURL: bundleURL)
+    try await session.load(provider: key)
+    return (session, key)
+}
+```
+
+Registration is experimental and explicit. The session owns discovery,
+load coalescing, caching and unload. Use the default key options and
+one image with automatic options. MLX3DImageInput.decoded() supplies
+the first raw frame. Pass an upright CGImage for oriented photos.
+Both generation entry points throw at sparse structure in M0.
+
+The adapter packs XYZ positions and triangle indices in source order
+and uses the shared mesh topology check. It omits colors because PBR
+rows belong to voxels. Preserve MeshWithVoxel for future PBR export.

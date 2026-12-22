@@ -29,7 +29,11 @@ bundle/
 ```
 
 `TRELLIS2CLI --check-bundle <dir>` and `BundleManifest.check` validate
-exactly this layout. Weights are never committed to this repo.
+the TRELLIS2 v1 identity, unique keys, canonical checkpoint metadata
+and eight regular files within the bundle. Missing entries are reported in
+upstream order. M0 checks neither the tensor contents nor the two JSON
+sidecars. Separately, PipelineManifest.decode checks sampler settings
+and 32 finite means and positive scales per normalization block. Weights are never committed to this repo.
 
 ## Conversion status
 

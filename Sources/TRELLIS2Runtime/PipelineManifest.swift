@@ -19,6 +19,7 @@ public struct PipelineSamplerSpec: Codable, Sendable {
         sigmaMin = try args.decode(Double.self, forKey: .sigmaMin)
         var params = try container.decode(SamplerParameters.self, forKey: .params)
         params.sigmaMin = sigmaMin
+        try params.validate()
         self.params = params
     }
 
@@ -103,6 +104,9 @@ public struct PipelineManifest: Codable, Sendable {
         texSLatSampler = try args.decode(PipelineSamplerSpec.self, forKey: .texSLatSampler)
         shapeSLatNormalization = try args.decode(PipelineNormalization.self, forKey: .shapeSLatNormalization)
         texSLatNormalization = try args.decode(PipelineNormalization.self, forKey: .texSLatNormalization)
+        for vector in [shapeSLatNormalization, texSLatNormalization] {
+            try SLatNormalization.validate(mean: vector.mean, std: vector.std)
+        }
         imageCondModel = try args.decode(PipelineModelReference.self, forKey: .imageCondModel)
         rembgModel = try args.decode(PipelineModelReference.self, forKey: .rembgModel)
         defaultPipelineType = try args.decode(TRELLIS2PipelineType.self, forKey: .defaultPipelineType)
@@ -123,9 +127,16 @@ public struct PipelineManifest: Codable, Sendable {
         try args.encode(defaultPipelineType, forKey: .defaultPipelineType)
     }
 
-    /// Decodes a `PipelineManifest` from JSON data.
+    /// Decodes upstream JSON. Throws TRELLIS2Error for malformed JSON,
+    /// invalid sampler parameters or unusable normalization vectors.
     public static func decode(from data: Data) throws -> PipelineManifest {
-        try JSONDecoder().decode(PipelineManifest.self, from: data)
+        do {
+            return try JSONDecoder().decode(PipelineManifest.self, from: data)
+        } catch let error as TRELLIS2Error {
+            throw error
+        } catch {
+            throw TRELLIS2Error.manifestDecodingFailed(reason: String(describing: error))
+        }
     }
 }
 
@@ -247,10 +258,10 @@ extension BundleManifest {
     ///   does not exist, ``TRELLIS2Error/manifestMissing(path:)`` when it has
     ///   no `manifest.json`, and
     ///   ``TRELLIS2Error/manifestDecodingFailed(reason:)`` when the file
-    ///   cannot be decoded.
+    ///   cannot be decoded or violates the TRELLIS2 v1 contract.
     public static func load(from bundleURL: URL) throws -> BundleManifest {
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: bundleURL.path, isDirectory: &isDirectory),
+        guard bundleURL.isFileURL, FileManager.default.fileExists(atPath: bundleURL.path, isDirectory: &isDirectory),
               isDirectory.boolValue else {
             throw TRELLIS2Error.bundleNotFound(path: bundleURL.path)
         }
@@ -260,7 +271,20 @@ extension BundleManifest {
         }
         do {
             let data = try Data(contentsOf: manifestURL)
-            return try JSONDecoder().decode(BundleManifest.self, from: data)
+            let manifest = try JSONDecoder().decode(BundleManifest.self, from: data)
+            guard manifest.package == "TRELLIS2", manifest.formatVersion == 1 else {
+                throw TRELLIS2Error.manifestDecodingFailed(reason: "expected TRELLIS2 format version 1")
+            }
+            var keys = Set<String>()
+            for entry in manifest.models {
+                guard keys.insert(entry.key).inserted else {
+                    throw TRELLIS2Error.manifestDecodingFailed(reason: "duplicate model key '\(entry.key)'")
+                }
+                guard requiredModels.contains(entry) else {
+                    throw TRELLIS2Error.manifestDecodingFailed(reason: "unexpected model entry '\(entry.key)'")
+                }
+            }
+            return manifest
         } catch let error as TRELLIS2Error {
             throw error
         } catch {
@@ -272,38 +296,33 @@ extension BundleManifest {
     /// presence of every required checkpoint file. Never throws; all
     /// failures are reported in the returned ``BundleCheckResult``.
     public static func check(bundleURL: URL) -> BundleCheckResult {
-        var problems: [String] = []
+        do {
+            return try load(from: bundleURL).checkFiles(in: bundleURL)
+        } catch {
+            return BundleCheckResult(isValid: false, presentStems: [],
+                                     missingStems: requiredCheckpointStems, problems: [String(describing: error)])
+        }
+    }
+
+    func checkFiles(in bundleURL: URL) -> BundleCheckResult {
         var present: [String] = []
         var missing: [String] = []
-        do {
-            let manifest = try load(from: bundleURL)
-            let declared = Dictionary(uniqueKeysWithValues: manifest.models.map { ($0.key, $0) })
-            for required in requiredModels {
-                guard let entry = declared[required.key] else {
-                    missing.append(required.sourceStem)
-                    problems.append("manifest has no entry for '\(required.key)'")
-                    continue
-                }
-                let fileURL = bundleURL.appendingPathComponent(entry.file)
-                if FileManager.default.fileExists(atPath: fileURL.path) {
-                    present.append(required.sourceStem)
-                } else {
-                    missing.append(required.sourceStem)
-                    problems.append("missing file '\(entry.file)' for '\(required.key)'")
-                }
+        var problems: [String] = []
+        let root = bundleURL.resolvingSymlinksInPath().standardizedFileURL
+        for required in Self.requiredModels {
+            let file = root.appendingPathComponent(required.file)
+            if !models.contains(required) {
+                problems.append("manifest has no entry for '\(required.key)'")
+            } else if file.resolvingSymlinksInPath().pathComponents.starts(with: root.pathComponents),
+                      (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                present.append(required.sourceStem)
+                continue
+            } else {
+                problems.append("missing or invalid file '\(required.file)' for '\(required.key)'")
             }
-        } catch let error as TRELLIS2Error {
-            problems.append(error.description)
-            missing = requiredCheckpointStems
-        } catch {
-            problems.append(String(describing: error))
-            missing = requiredCheckpointStems
+            missing.append(required.sourceStem)
         }
-        return BundleCheckResult(
-            isValid: problems.isEmpty && missing.isEmpty,
-            presentStems: present,
-            missingStems: missing,
-            problems: problems
-        )
+        return BundleCheckResult(isValid: problems.isEmpty, presentStems: present,
+                                 missingStems: missing, problems: problems)
     }
 }

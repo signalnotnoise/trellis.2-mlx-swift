@@ -90,7 +90,7 @@ public struct SparseTensor: Equatable, Sendable {
             let coordinate = coordinates[index]
             if outCoordinates.last == coordinate { continue }
             outCoordinates.append(coordinate)
-            if features != nil { outFeatures?.append(features![index]) }
+            if let features { outFeatures?.append(features[index]) }
         }
         return (outCoordinates, outFeatures)
     }
