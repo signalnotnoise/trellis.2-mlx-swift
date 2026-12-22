@@ -63,7 +63,8 @@ let voxels = try SparseStructureStage.coordinates(
 Use a separately licensed [DINOv3 ViT-L/16 checkpoint](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m)
 with the [Transformers 4.57.1 module layout](https://github.com/huggingface/transformers/blob/v4.57.1/src/transformers/models/dinov3_vit/modeling_dinov3_vit.py),
 the original sparse flow and the converted sparse decoder. The conditioner
-expects one unprefixed file. Gated production weights have not been tested.
+expects one unprefixed file. The original checkpoint contains 415 FP32 tensors.
+See [manual validation](03-Build-CI-and-Testing.md#manual-image-conditioning).
 No credentials, weights or model downloads are included.
 
 For opaque images supply `removeBackground`, a synchronous throwing
@@ -115,8 +116,10 @@ eight-file bundle check. See the [manual decoder comparison](03-Build-CI-and-Tes
 Use local safetensors paths. Outputs must be new files. Shape order is
 batch, X, Y, Z, channel for dense grids.
 
-| Command | Checkpoint | Exact FP32 inputs | Output tensors |
+| Command | Checkpoint | Inputs | Output tensors |
 | --- | --- | --- | --- |
+| `--condition-sparse` | Local DINOv3 | Upright transparent cutout, first frame | FP32 `conditioning` [1,1029,1024] and seed 42 MLX `noise` [1,16,16,16,8] |
+| `--trace-condition` | Local DINOv3 | Same cutout | Same tokens and normalized FP32 `pixels` [1,512,512,3] |
 | `--sample-sparse` | Original BF16 flow | `noise` [1,16,16,16,8] and `conditioning` [1,N,1024] | FP32 `latent` [1,16,16,16,8] |
 | `--trace-sparse` | Original BF16 flow | Same as `--sample-sparse` | FP32 `states` [12,1,16,16,16,8] in step order |
 | `--trace-blocks` and `--trace-blocks-fp32` | Original BF16 flow | Same keys as sampling, with step 11 state in `noise` | FP32 activations and velocity |

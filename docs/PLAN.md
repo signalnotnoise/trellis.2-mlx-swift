@@ -163,3 +163,9 @@ microsoft/TRELLIS.2-4B pipeline.json)
   trajectory. The final reversal also occurred with PyTorch applying the
   last update to each build's incoming state. Keep the production schedule
   unchanged. This synthetic result leaves real-image validation open.
+- **D19 (2026-12-22) Validate local DINOv3 conditioning.** Reuse the
+  production preprocessing and encoder for CLI traces and flow inputs.
+  The original 415 FP32 tensors loaded strictly. On two cutouts, token
+  RMSE versus Transformers was below 0.0000022 with shared pixels.
+  Keep the checkpoint separate from the bundle. Opaque CLI images still
+  require external cutout preparation.

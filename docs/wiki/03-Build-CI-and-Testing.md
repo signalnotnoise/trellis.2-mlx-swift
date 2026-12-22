@@ -295,3 +295,50 @@ through the shared MLX decoder. Independent trajectories disagreed on
 115 and 158 voxels respectively. A smaller incoming RMSE can still lead
 to a larger final error. Each build follows its own path, so these local
 errors do not compare both kernels at a common state after step one.
+
+## Manual image conditioning
+
+Use a locally authorized DINOv3 ViT-L/16 snapshot with `config.json`
+beside `model.safetensors`. Supply an upright transparent cutout. The
+CLI reads the first frame and does not run background removal. The
+commands below use new output files. Keep image-derived files private.
+
+```bash
+TRELLIS2CLI --trace-condition model.safetensors cutout.png features.safetensors
+python3 scripts/compare_conditioner.py --source model.safetensors --trace features.safetensors
+TRELLIS2CLI --condition-sparse model.safetensors cutout.png inputs.safetensors
+python3 scripts/compare_sparse_flow.py --cli "$(command -v TRELLIS2CLI)" \
+  --source ss_flow_img_dit_1_3B_64_bf16.safetensors --inputs inputs.safetensors \
+  --decoder ss_dec_conv3d_16l8_fp16.safetensors
+```
+
+The CPU comparison uses Transformers 4.57.1, PyTorch 2.11.0, NumPy
+and safetensors. It loads the local state dictionary strictly, then
+replaces the learned final norm with TRELLIS's non-affine LayerNorm.
+Both encoders consume the same Swift-normalized pixels. The flow
+comparison uses the same Swift tokens and noise for both samplers.
+This separates encoder and sampling errors. It does not test independent
+image preprocessing or establish mesh quality.
+
+Local M3 Max run on 2026-12-22 with
+[Meta's checkpoint](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m/tree/ea8dc2863c51be0a264bab82070e3e8836b02d51).
+The SHA-256 matched `dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179`.
+The two TripoSR example cutouts and the checkpoint stay outside this repo.
+
+| Image | SHA-256 | All-token RMSE | Maximum absolute error |
+| --- | --- | --- | --- |
+| chair.png | `2503c12a74419d91a4c6c9f1affc48fee6e2b8b9091956ca6211e91ada57b5bf` | 0.000001798 | 0.00006437 |
+| robot.png | `092ee61f1729ac9ed516c8d031d071f44dfa6e79f6ece04f32c988721b2b657a` | 0.000002177 | 0.00008011 |
+
+The two chair exports contained identical conditioning values. With
+MLX seed 42, the 12-step BF16 samplers produced latent RMSE 0.019150
+and cosine similarity 0.998949. The shared MLX decoder produced 2,334
+and 10,324 occupied voxels from the MLX sample at 32³ and 64³.
+
+| Chair comparison | 32³ differences | 32³ IoU | 64³ differences | 64³ IoU |
+| --- | --- | --- | --- | --- |
+| Independent samplers, shared MLX decoder | 3 | 0.998716 | 43 | 0.995842 |
+| Shared MLX latent, CPU and MLX decoders | 1 | 0.999572 | 1 | 0.999903 |
+
+Only the chair ran through the full sparse comparison. The robot test
+ended at encoder output. Neither test exercises mesh generation.

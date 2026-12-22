@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 diagnostics compare sampler builds and their separate replays on shared inputs, production flow trajectories, Euler updates, BF16/FP32 blocks and decoder grids on synthetic inputs. Flow parity, full-weight image conditioning and mesh generation remain pending.",
+   "M1 manual validation covers original DINOv3 features, BF16 sampling and sparse decoding. Broader image validation and mesh generation remain open.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]
@@ -156,7 +156,8 @@
    "usedBy": [
     "ci",
     "decoder-comparison",
-    "flow-comparison"
+    "flow-comparison",
+    "conditioner-comparison"
    ]
   },
   {
@@ -189,7 +190,8 @@
    "dependsOn": [
     "weight-converter",
     "decoder-comparison",
-    "flow-comparison"
+    "flow-comparison",
+    "conditioner-comparison"
    ],
    "usedBy": [
     "ci"
@@ -370,7 +372,8 @@
    ],
    "usedBy": [
     "sparse-structure-stage",
-    "swift-tests"
+    "swift-tests",
+    "sparse-diagnostics"
    ]
   },
   {
@@ -385,7 +388,8 @@
    "dependsOn": [
     "sparse-structure-stage",
     "runtime-configuration",
-    "sparse-structure-flow"
+    "sparse-structure-flow",
+    "image-conditioning"
    ],
    "usedBy": [
     "cli",
@@ -423,6 +427,22 @@
     "cli",
     "weight-converter",
     "decoder-comparison"
+   ],
+   "usedBy": [
+    "converter-tests"
+   ]
+  },
+  {
+   "id": "conditioner-comparison",
+   "kind": "module",
+   "modules": [
+    "scripts/compare_conditioner.py"
+   ],
+   "entryPoints": [
+    "scripts/compare_conditioner.py"
+   ],
+   "dependsOn": [
+    "cli"
    ],
    "usedBy": [
     "converter-tests"

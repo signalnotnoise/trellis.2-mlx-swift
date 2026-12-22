@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import MLX
 
 /// Local safetensors interchange for comparing sparse flow and decoder stages.
@@ -8,6 +9,29 @@ package enum SparseStructureDiagnostics {
             throw TRELLIS2Error.invalidConfiguration(reason: "expected local input safetensors")
         }
         return try loadArrays(url: input, stream: .cpu)
+    }
+
+    package static func condition(checkpoint: URL, input: URL, trace: Bool) throws -> Data {
+        try condition(checkpoint: checkpoint, input: input, trace: trace, dimensions: .init())
+    }
+
+    static func condition(
+        checkpoint: URL, input: URL, trace: Bool, dimensions: DINOv3Conditioner.Dimensions
+    ) throws -> Data {
+        guard input.isFileURL, let source = CGImageSourceCreateWithURL(input as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw TRELLIS2Error.invalidImage(reason: "expected a local upright image with transparency")
+        }
+        let result = try SparseStructureStage.condition(
+            image: image, checkpoint: checkpoint, dimensions: dimensions, removeBackground: nil)
+        var arrays = ["conditioning": result.tokens]
+        if trace {
+            arrays["pixels"] = result.pixels
+        } else {
+            let seed = TRELLIS2Configuration.upstreamDefault.seed
+            arrays["noise"] = MLXRandom.normal([1, 16, 16, 16, 8], key: MLXRandom.key(seed))
+        }
+        return try saveToData(arrays: arrays)
     }
 
     private static func flowInputs(_ input: URL) throws -> (MLXArray, MLXArray) {

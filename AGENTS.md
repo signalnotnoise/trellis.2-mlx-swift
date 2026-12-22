@@ -14,7 +14,7 @@ FLiToRuntime) ← `TRELLIS2CLI` (executable). Tests live in
 declared once in `Package.swift`. Swift tools 6.3, `mlx-swift`
 `0.33.1..<0.34.0`.
 
-**M1 in progress:** image-to-coordinate inference with reduced synthetic coverage. Configuration,
+**M1 in progress:** image-to-coordinate inference with synthetic tests and manual production checkpoint comparisons. Configuration,
 sampler schedule math, sparse coordinates, pipeline/bundle manifest
 decoding, and bundle validation are real and tested. **Generation is not
 implemented** — `TRELLIS2Runtime.generate(imageData:)` throws
@@ -75,7 +75,7 @@ Every runtime file lives in `Sources/TRELLIS2Runtime/`:
 - Sparse flow transformer and direct BF16 loading: `SparseStructureFlowModel.swift`
 - Sampling from image tokens and standalone FLiTo decoding: `SparseStructureStage.swift`
 - Local safetensors diagnostics: `SparseStructureDiagnostics.swift` and
-  `scripts/compare_sparse_decoder.py`, `scripts/compare_sparse_flow.py`
+  `scripts/compare_conditioner.py`, `scripts/compare_sparse_decoder.py`, `scripts/compare_sparse_flow.py`
   (optional manual comparisons only)
 - Weight conversion (decoder payload only): `scripts/convert_weights.py`
 

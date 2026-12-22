@@ -1,5 +1,6 @@
 import FLiToRuntime
 import CoreGraphics
+import ImageIO
 import MLX
 import XCTest
 @testable import TRELLIS2Runtime
@@ -56,6 +57,46 @@ final class ConditioningImageTests: XCTestCase {
         }
     }
 
+    func testConditioningExportsShareFeaturesAndPreserveSeed() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let input = root.appendingPathComponent("cutout.png")
+        let file = root.appendingPathComponent("vision.safetensors")
+        let d = DINOv3Conditioner.Dimensions(width: 8, depth: 1, heads: 2, patch: 32, registers: 1)
+        try saveVision(d, to: file)
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(input as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try image(rect: CGRect(x: 1, y: 1, width: 5, height: 5)), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        func export(_ trace: Bool) throws -> [String: MLXArray] {
+            let data = try SparseStructureDiagnostics.condition(
+                checkpoint: file, input: input, trace: trace, dimensions: d)
+            return try loadArrays(data: data)
+        }
+        let trace = try export(true)
+        let batch = try export(false)
+        XCTAssertEqual(Set(trace.keys), ["pixels", "conditioning"])
+        XCTAssertEqual(Set(batch.keys), ["noise", "conditioning"])
+        XCTAssertEqual(trace["pixels"]?.shape, [1, 512, 512, 3])
+        XCTAssertEqual(batch["conditioning"]?.shape, [1, 258, 8])
+        XCTAssertEqual(trace["conditioning"]?.asArray(Float.self), batch["conditioning"]?.asArray(Float.self))
+        let expected = MLXRandom.normal([1, 16, 16, 16, 8], key: MLXRandom.key(42))
+        XCTAssertEqual(batch["noise"]?.asArray(Float.self), expected.asArray(Float.self))
+        try Data("invalid".utf8).write(to: input)
+        XCTAssertThrowsError(try export(false)) { error in
+            guard case TRELLIS2Error.invalidImage = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+    }
+
+    private func saveVision(_ vision: DINOv3Conditioner.Dimensions, to url: URL) throws {
+        var tensors: [String: MLXArray] = [:]
+        for (name, value) in DINOv3Conditioner(vision).parameters().flattened() {
+            let shape = name == "patch.proj.weight" ? [vision.width, 3, vision.patch, vision.patch] : value.shape
+            tensors[DINOv3Conditioner.sourceKey(name)] = .zeros(shape)
+        }
+        try save(arrays: tensors, url: url)
+    }
+
     func testImageToCoordinatesWithReducedCheckpoints() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -69,13 +110,8 @@ final class ConditioningImageTests: XCTestCase {
         let decoder = SparseStructureDecoderConfiguration(
             numResBlocks: 0, numResBlocksMiddle: 0, channels: [4, 4, 4, 4, 4])
 
+        try saveVision(vision, to: visionURL)
         var tensors: [String: MLXArray] = [:]
-        for (name, value) in DINOv3Conditioner(vision).parameters().flattened() {
-            let shape = name == "patch.proj.weight" ? [8, 3, 32, 32] : value.shape
-            tensors[DINOv3Conditioner.sourceKey(name)] = .zeros(shape)
-        }
-        try save(arrays: tensors, url: visionURL)
-        tensors.removeAll()
         for (name, value) in SparseStructureFlowModel(flow).parameters().flattened() {
             tensors[SparseStructureFlowModel.sourceKey(name)] = .zeros(value.shape, dtype: .bfloat16)
         }

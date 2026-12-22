@@ -7,6 +7,8 @@ private func printUsage() {
 
     USAGE:
       TRELLIS2CLI --check-bundle <bundle_dir>
+      TRELLIS2CLI --condition-sparse <dino.safetensors> <cutout.png> <inputs.safetensors>
+      TRELLIS2CLI --trace-condition <dino.safetensors> <cutout.png> <trace.safetensors>
       TRELLIS2CLI --sample-sparse <flow.safetensors> <inputs.safetensors> <latent.safetensors>
       TRELLIS2CLI --trace-sparse <flow.safetensors> <inputs.safetensors> <trace.safetensors>
       TRELLIS2CLI --trace-blocks[-fp32] <flow.safetensors> <inputs.safetensors> <blocks.safetensors>
@@ -17,6 +19,8 @@ private func printUsage() {
       --check-bundle <dir>  Validate a converted bundle: manifest.json must
                             decode and all 8 required checkpoints must be
                             present. Exits 0 when valid, 1 when not.
+      --condition-sparse    Encode an upright transparent cutout and add seed 42 noise.
+      --trace-condition     Export normalized pixels and DINOv3 tokens for comparison.
       --sample-sparse       Sample one latent from float32 noise [1,16,16,16,8]
                             and conditioning [1,N,1024] using the sparse preset.
       --trace-sparse        Save all 12 post-step float32 states for comparison.
@@ -68,9 +72,10 @@ case "--help", "-h":
 case "--version":
     print(TRELLIS2Runtime.version)
     exit(0)
-case "--sample-sparse", "--trace-sparse", "--decode-sparse", "--trace-blocks", "--trace-blocks-fp32":
+case "--condition-sparse", "--trace-condition", "--sample-sparse", "--trace-sparse",
+     "--decode-sparse", "--trace-blocks", "--trace-blocks-fp32":
     guard arguments.count == 4 else {
-        stderrPrint("error: \(first) requires checkpoint, input and output safetensors paths")
+        stderrPrint("error: \(first) requires checkpoint, input and output paths")
         exit(2)
     }
     let output = URL(fileURLWithPath: arguments[3])
@@ -87,6 +92,9 @@ case "--sample-sparse", "--trace-sparse", "--decode-sparse", "--trace-blocks", "
         let input = URL(fileURLWithPath: arguments[2])
         let data: Data
         switch first {
+        case "--condition-sparse", "--trace-condition":
+            data = try SparseStructureDiagnostics.condition(
+                checkpoint: checkpoint, input: input, trace: first == "--trace-condition")
         case "--decode-sparse":
             data = try SparseStructureDiagnostics.decode(checkpoint: checkpoint, input: input)
         case "--trace-blocks", "--trace-blocks-fp32":

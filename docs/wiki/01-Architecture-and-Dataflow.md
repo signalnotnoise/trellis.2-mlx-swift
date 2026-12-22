@@ -54,7 +54,10 @@ After ImageNet normalization, DINOv3 embeds 32 × 32 patches with a
 class token and four register tokens. The 24 attention blocks rotate
 only patch positions. The [TRELLIS extractor](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/modules/image_feature_extractor.py)
 uses non-affine final LayerNorm on all 1,029 tokens. These 1024-wide
-features go directly into the existing sparse flow sampler.
+features go directly into the existing sparse flow sampler. The CLI and
+image-to-coordinate API share preprocessing and feature extraction.
+The CLI exports either the normalized pixels for independent encoder
+comparison or explicit noise for replaying the flow sampler.
 
 ## Samplers
 

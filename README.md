@@ -17,8 +17,9 @@ The [image-to-coordinate API](docs/wiki/02-Weights-and-Bundle.md#image-to-coordi
 combines DINOv3, sparse flow and decoding. It requires separately supplied
 local weights and a foreground cutout callback for opaque images. The [production decoder comparison](docs/wiki/03-Build-CI-and-Testing.md#manual-decoder-comparison)
 uses synthetic latents. The [production flow comparison](docs/wiki/03-Build-CI-and-Testing.md#manual-flow-comparison)
-runs all 12 steps with synthetic tokens. Numerical agreement, gated DINOv3
-weights and real-image quality remain open.
+runs all 12 steps with synthetic or image-derived tokens. The
+[production DINOv3 comparison](docs/wiki/03-Build-CI-and-Testing.md#manual-image-conditioning)
+uses two transparent cutouts. Broader image quality validation remains open.
 
 **Image-to-mesh generation is unavailable.** Both runtime
 generation methods throw `.notYetImplemented(stage: .sparseStructure)`.
@@ -87,6 +88,7 @@ xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPack
 ```bash
 TRELLIS2CLI --help
 TRELLIS2CLI --version
+TRELLIS2CLI --condition-sparse model.safetensors cutout.png inputs.safetensors
 TRELLIS2CLI --sample-sparse flow.safetensors inputs.safetensors latent.safetensors
 TRELLIS2CLI --trace-sparse flow.safetensors inputs.safetensors trace.safetensors
 TRELLIS2CLI --decode-sparse decoder.safetensors latent.safetensors output.safetensors

@@ -33,20 +33,8 @@ public enum SparseStructureStage {
     ) throws -> SparseTensor {
         try configuration.validate()
         try Task.checkCancellation()
-        let pixels = try ConditioningImage.prepare(image, removeBackground: removeBackground)
-        // Evaluate each stage before releasing its model. Keep intermediates
-        // on device until the final occupancy readback.
-        let tokens: MLXArray = try {
-            try Task.checkCancellation()
-            let model = DINOv3Conditioner(visionDimensions)
-            try model.load(from: conditioner)
-            let features = model.features(pixels)
-            eval(features)
-            guard MLX.all(isFinite(features)).item(Bool.self) else {
-                throw TRELLIS2Error.invalidImage(reason: "nonfinite image features")
-            }
-            return features
-        }()
+        let tokens = try condition(image: image, checkpoint: conditioner, dimensions: visionDimensions,
+                                   removeBackground: removeBackground).tokens
         let latent: MLXArray = try {
             try Task.checkCancellation()
             let model = SparseStructureFlowModel(flowDimensions)
@@ -59,6 +47,23 @@ public enum SparseStructureStage {
         let model = try load(checkpoint: decoder, config: decoderConfig)
         return try coordinates(logits: forward(model, input: latent),
                                resolution: configuration.pipelineType.sparseStructureResolution)
+    }
+
+    // Share the exact preprocessing and unlearned normalization with CLI diagnostics.
+    static func condition(
+        image: CGImage, checkpoint: URL, dimensions: DINOv3Conditioner.Dimensions,
+        removeBackground: ((CGImage) throws -> CGImage)?
+    ) throws -> (pixels: MLXArray, tokens: MLXArray) {
+        let pixels = try ConditioningImage.prepare(image, removeBackground: removeBackground)
+        try Task.checkCancellation()
+        let model = DINOv3Conditioner(dimensions)
+        try model.load(from: checkpoint)
+        let tokens = model.features(pixels)
+        eval(tokens)
+        guard MLX.all(isFinite(tokens)).item(Bool.self) else {
+            throw TRELLIS2Error.invalidImage(reason: "nonfinite image features")
+        }
+        return (pixels, tokens)
     }
 
     /// Samples one latent from caller-supplied image tokens and initial noise.

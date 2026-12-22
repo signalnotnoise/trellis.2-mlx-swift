@@ -16,6 +16,7 @@ import numpy as np
 from safetensors.numpy import load_file, save_file
 
 sys.path.insert(0, os.path.dirname(__file__))
+import compare_conditioner as conditioner  # noqa: E402
 import compare_sparse_flow as flow  # noqa: E402
 import compare_sparse_decoder as diagnostic  # noqa: E402
 import convert_weights as cw  # noqa: E402
@@ -187,6 +188,30 @@ class DecoderConversionTests(unittest.TestCase):
                 self.assertEqual(output.read_bytes(), b"original")
             with self.assertRaises(NotImplementedError):
                 cw.convert_checkpoint_file(source, output, key="sparse_structure_flow_model")
+
+
+class ConditionerMetricTests(unittest.TestCase):
+    def test_trace_requires_normalized_pixel_and_feature_layouts(self):
+        tokens = np.zeros((1, 1029, 1024), dtype=np.float32)
+        pixels = np.zeros((1, 512, 512, 3), dtype=np.float32)
+        trace = {"conditioning": tokens, "pixels": pixels}
+        conditioner.validate(trace)
+        for invalid in ({"conditioning": tokens}, dict(trace, noise=tokens),
+                        dict(trace, pixels=pixels.transpose(0, 3, 1, 2)),
+                        dict(trace, conditioning=tokens.astype(np.float16)),
+                        dict(trace, conditioning=tokens[:, 5:])):
+            with self.assertRaises(ValueError):
+                conditioner.validate(invalid)
+        pixels.flat[0] = np.nan
+        with self.assertRaises(ValueError):
+            conditioner.validate(trace)
+
+    def test_token_metrics_reject_broadcasting_and_nonfinite_values(self):
+        tokens = np.ones((1, 5, 8), dtype=np.float32)
+        self.assertEqual(conditioner.compare(tokens, tokens * 3), {"rmse": 2, "max_abs": 2})
+        for invalid in (tokens[:, :1], tokens * np.nan):
+            with self.assertRaises(ValueError):
+                conditioner.compare(tokens, invalid)
 
 
 class SparseFlowMetricTests(unittest.TestCase):

@@ -52,6 +52,9 @@ flowchart TD
   run --> provider
   cli --> diag["sparse-diagnostics"]
   diag --> stage
+  diag --> vision
+  condcheck["conditioner-comparison"] --> cli
+  ctests --> condcheck
   diag --> flow
   diag --> config
   stests --> diag
@@ -93,6 +96,7 @@ flowchart TD
 | Facade, bundle-validating init, generate stub | `Sources/TRELLIS2Runtime/TRELLIS2Runtime.swift` (node `runtime-facade`) |
 | Optional MLX3D adapter and tests | `Integrations/MLX3D/` (node `mlx3d-provider`) |
 | Sparse CLI interchange | `Sources/TRELLIS2Runtime/SparseStructureDiagnostics.swift` (node `sparse-diagnostics`) |
+| Manual DINOv3 token comparison | `scripts/compare_conditioner.py` (node `conditioner-comparison`) |
 | Paired sampler builds, per-build step replay and BF16/FP32 block replay | `scripts/compare_sparse_flow.py` (node `flow-comparison`) |
 | Manual PyTorch decoder comparison | `scripts/compare_sparse_decoder.py` (node `decoder-comparison`) |
 | CLI behaviour and exit codes | `Sources/TRELLIS2CLI/main.swift` (node `cli`) |
