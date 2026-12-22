@@ -74,7 +74,9 @@ throws. SparseStructureFlowModel supplies the closure. It pairs positive image
 tokens with zero negative tokens, computes sinusoidal time features and
 shares adaptive modulation across 30 blocks. Each block adds a learned
 modulation offset, gated self-attention with XYZ rotary phases, image
-cross-attention and a gated GELU feed-forward layer. Normalization runs in
+cross-attention and a gated GELU feed-forward layer. The tanh GELU approximation
+runs in FP32 and rounds back to BF16 before the contraction in production.
+Normalization runs in
 float32. Velocity returns to the sampler in XYZ-channel order. See the
 [upstream model](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/models/sparse_structure_flow.py).
 
@@ -92,6 +94,13 @@ An internal observer can collect the evaluated FP32 state once per Euler
 update, after both guidance branches have been combined. Replay starts
 each PyTorch update from the preceding MLX state, using the original
 noise for step one. Independent trajectories still supply both decodes.
+
+For the last positive velocity prediction, the block comparison uses
+the same Swift predictor as sampling. PyTorch resets the hidden state
+to the MLX output after measuring each block and uses MLX shared
+modulation. A second pass through block 0 resets the state after each
+attention residual to isolate the feed-forward update. The output
+projection comparison includes final normalization.
 
 ## Normalization
 

@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 diagnostics compare production flow trajectories, individual Euler updates and decoder grids on synthetic inputs. Flow parity, full-weight image conditioning and mesh generation remain pending.",
+   "M1 diagnostics compare production flow trajectories, Euler updates, BF16/FP32 blocks and decoder grids on synthetic inputs. Flow parity, full-weight image conditioning and mesh generation remain pending.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]
@@ -350,7 +350,8 @@
    ],
    "usedBy": [
     "sparse-structure-stage",
-    "swift-tests"
+    "swift-tests",
+    "sparse-diagnostics"
    ]
   },
   {
@@ -383,7 +384,8 @@
    ],
    "dependsOn": [
     "sparse-structure-stage",
-    "runtime-configuration"
+    "runtime-configuration",
+    "sparse-structure-flow"
    ],
    "usedBy": [
     "cli",

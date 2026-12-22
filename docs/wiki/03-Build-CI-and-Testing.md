@@ -178,3 +178,43 @@ from 619 to 21 at 64³ (IoU 0.996515) and from 98 to 1 at 32³
 (IoU 0.999242). Earlier state differences strongly affect this sample.
 The experiment does not identify the responsible kernel or establish
 image-conditioned parity.
+
+### Final-step block replay
+
+Use a saved directory from a `--trace` run. The script reads its
+`inputs.safetensors` and `mlx-trace.safetensors`. Keep them together
+from the same run. It uses step 11 as input to the final positive
+prediction, with the original conditioning.
+
+```bash
+python3 scripts/compare_sparse_flow.py --cli /path/to/TRELLIS2CLI \
+  --source /path/to/ss_flow_img_dit_1_3B_64_bf16.safetensors \
+  --blocks-from /tmp/trellis-replay
+```
+
+For each mode, the script divides the RMSE of each PyTorch output by
+the RMS of the corresponding MLX output. A zero denominator gives null.
+Each block starts from its matching MLX input within that mode. The FP32
+control promotes the same BF16 source weights in both frameworks. It
+tests sensitivity to arithmetic precision. It cannot recover lost bits.
+
+On the saved seed 42 zero-token trajectory, the original BF16 input
+projection and shared modulation matched exactly. Block 0 had the largest
+relative RMSE (0.009353). Its isolated self-attention, cross-attention
+and feed-forward residuals measured 0.000112, 0 and 0.009352 respectively.
+In the FP32 control, all 30 block errors were below 0.0000004.
+
+Promoting only the GELU calculation reduced block 0 relative RMSE to
+0.000915 on the same saved state. Across the 30 blocks, 17 improved
+and the median fell from 0.001058 to 0.000920. For the complete 12-step
+run from the same noise and zero tokens, the updated MLX sampler was
+compared with the original saved PyTorch trajectory and shared decoder.
+
+| GELU arithmetic | Latent RMSE | 32³ differences | 32³ IoU | 64³ differences | 64³ IoU |
+| --- | --- | --- | --- | --- | --- |
+| BF16 | 0.072442 | 98 | 0.926866 | 619 | 0.899968 |
+| FP32 then BF16 | 0.024601 | 29 | 0.977467 | 177 | 0.969877 |
+
+These are single-seed synthetic measurements. The earlier trajectory
+tables describe the pre-promotion baseline. Use a newly sampled trace
+to investigate the current trajectory.

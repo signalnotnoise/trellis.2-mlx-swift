@@ -56,7 +56,7 @@ final class SparseStructureFlowModel: Module {
         return name.components(separatedBy: ".").map { paths[$0] ?? $0 }.joined(separator: ".")
     }
 
-    func load(from url: URL) throws {
+    func load(from url: URL, promoteForDiagnostics: Bool = false) throws {
         guard url.isFileURL, url.pathExtension == "safetensors" else {
             throw TRELLIS2Error.incompatibleWeights(reason: "expected a local flow safetensors file")
         }
@@ -69,7 +69,7 @@ final class SparseStructureFlowModel: Module {
                       value.shape == expected.shape, value.dtype == .bfloat16 else {
                     throw TRELLIS2Error.incompatibleWeights(reason: "expected BF16 \(path) \(expected.shape)")
                 }
-                mapped[key] = value
+                mapped[key] = promoteForDiagnostics ? value.asType(.float32) : value
             }
             if let extra = source.keys.sorted().first {
                 throw TRELLIS2Error.incompatibleWeights(reason: "unexpected flow tensor \(extra)")
@@ -155,7 +155,7 @@ final class SparseStructureFlowModel: Module {
                 let f = grouped(x).asType(.float32)
                 let length = sqrt((f * f).sum(axis: -1, keepDims: true))
                 let unit = f / maximum(length, Float(1e-12))
-                let scaled = (unit * gamma.asType(.float32) * sqrt(Float(width))).asType(.bfloat16)
+                let scaled = (unit * gamma.asType(.float32) * sqrt(Float(width))).asType(x.dtype)
                 return (rotation?.apply(scaled) ?? scaled).transposed(0, 2, 1, 3)
             }
             let result = MLXFast.scaledDotProductAttention(
@@ -165,19 +165,30 @@ final class SparseStructureFlowModel: Module {
             return result.transposed(0, 2, 1, 3).reshaped(q.shape)
         }
 
-        func callAsFunction(_ input: MLXArray, context: MLXArray, mod: MLXArray, rotation: Rotation) -> MLXArray {
+        // Round once after the tanh approximation. BF16 intermediate rounding
+        // is amplified by the gated feed-forward residual.
+        static func activation(_ hidden: MLXArray) -> MLXArray {
+            geluApproximate(hidden.asType(.float32)).asType(hidden.dtype)
+        }
+
+        func callAsFunction(
+            _ input: MLXArray, context: MLXArray, mod: MLXArray, rotation: Rotation,
+            record: ((String, MLXArray) -> Void)? = nil
+        ) -> MLXArray {
             let parts = (mod + modulation).expandedDimensions(axis: 1).split(parts: 6, axis: -1)
             func norm(_ x: MLXArray, affine: Bool = false) -> MLXArray {
                 MLXFast.layerNorm(x.asType(.float32), weight: affine ? normWeight.asType(.float32) : nil,
-                                  bias: affine ? normBias.asType(.float32) : nil, eps: 1e-6).asType(.bfloat16)
+                                  bias: affine ? normBias.asType(.float32) : nil, eps: 1e-6).asType(x.dtype)
             }
             let projections = qkv(norm(input) * (1 + parts[1]) + parts[0]).split(parts: 3, axis: -1)
             let attended = attention(projections[0], projections[1], projections[2], rotation: rotation)
             var x = input + selfOut(attended) * parts[2]
+            record?("block_0_self", x)
             let (keys, values) = kv(context).split(axis: -1)
             x = x + crossOut(attention(query(norm(x, affine: true)), keys, values, rotation: nil))
+            record?("block_0_cross", x)
             let hidden = expand(norm(x) * (1 + parts[4]) + parts[3])
-            return x + contract(geluApproximate(hidden)) * parts[5]
+            return x + contract(Self.activation(hidden)) * parts[5]
         }
     }
 
@@ -194,17 +205,48 @@ final class SparseStructureFlowModel: Module {
         let rotation = Rotation(d)
         let positive = context.asType(.bfloat16)
         let negative = MLXArray.zeros(context.shape, dtype: .bfloat16)
-        let frequencies = MLXArray((0..<128).map { pow(Float(10000), -Float($0) / 128) })
+        let frequencies = Self.timeFrequencies()
         return try MLXFlowEulerSampler.sample(noise: noise, parameters: parameters, onStep: onStep) { state, time, branch in
-            let phase = time.expandedDimensions(axis: 1) * frequencies
-            let embedding = concatenated([cos(phase), sin(phase)], axis: -1)
-            let t = self.timeOut(silu(self.timeIn(embedding)))
-            let mod = self.shared(silu(t)).asType(.bfloat16)
-            var h = self.input(state.reshaped([1, -1, 8])).asType(.bfloat16)
-            for block in self.blocks {
-                h = block(h, context: branch == .positive ? positive : negative, mod: mod, rotation: rotation)
-            }
-            return self.output(MLXFast.layerNorm(h.asType(.float32), eps: 1e-5)).reshaped(state.shape)
+            self.predict(state, time: time, context: branch == .positive ? positive : negative,
+                         rotation: rotation, frequencies: frequencies)
         }
+    }
+
+    private func predict(
+        _ state: MLXArray, time: MLXArray, context: MLXArray, rotation: Rotation,
+        frequencies: MLXArray, record: ((String, MLXArray) -> Void)? = nil
+    ) -> MLXArray {
+        let phase = time.expandedDimensions(axis: 1) * frequencies
+        let embedding = concatenated([cos(phase), sin(phase)], axis: -1)
+        let t = timeOut(silu(timeIn(embedding)))
+        let mod = shared(silu(t)).asType(context.dtype)
+        var h = input(state.reshaped([1, -1, 8])).asType(context.dtype)
+        record?("modulation", mod)
+        record?("input", h)
+        for (index, block) in blocks.enumerated() {
+            h = block(h, context: context, mod: mod, rotation: rotation, record: index == 0 ? record : nil)
+            record?("block_\(index)", h)
+        }
+        return output(MLXFast.layerNorm(h.asType(.float32), eps: 1e-5)).reshaped(state.shape)
+    }
+
+    /// Positive velocity at the final sparse preset time. The caller supplies
+    /// the post-step-11 state. Only this diagnostic retains block activations.
+    func finalBlockTrace(state: MLXArray, context: MLXArray) -> [String: MLXArray] {
+        let p = SamplerParameters.sparseStructure
+        let t = FlowEulerSampler.timestep(p.steps - 1, steps: p.steps, rescaleT: p.rescaleT)
+        var trace: [String: MLXArray] = [:]
+        let velocity = predict(state, time: MLXArray([Float(1000 * t)]),
+                               context: context.asType(input.weight.dtype), rotation: Rotation(dimensions),
+                               frequencies: Self.timeFrequencies()) { name, value in
+            eval(value)
+            trace[name] = value.asType(.float32)
+        }
+        trace["velocity"] = velocity
+        return trace
+    }
+
+    private static func timeFrequencies() -> MLXArray {
+        MLXArray((0..<128).map { pow(Float(10000), -Float($0) / 128) })
     }
 }

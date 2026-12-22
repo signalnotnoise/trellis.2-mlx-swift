@@ -57,7 +57,7 @@ def trajectory_metrics(expected, actual):
     return [{"step": i + 1, **metrics(a, b)} for i, (a, b) in enumerate(zip(expected, actual))]
 
 
-def reference(source, batch, *, trace=False, replay=None):
+def reference(source, batch, *, trace=False, replay=None, probe=None, fp32=False):
     """Independent PyTorch implementation of the 12-step sparse preset."""
     import torch
     import torch.nn.functional as F
@@ -67,7 +67,8 @@ def reference(source, batch, *, trace=False, replay=None):
     if len(weights) != 640 or any(t.dtype != torch.bfloat16 for t in weights.values()):
         raise ValueError("expected 640 BF16 sparse flow parameters")
     # Upstream keeps time, input and output projections in float32.
-    weights = {k: v.to("mps", dtype=torch.bfloat16 if k.startswith("blocks.") else torch.float32)
+    dtype = torch.float32 if fp32 else torch.bfloat16
+    weights = {k: v.to("mps", dtype=dtype if k.startswith("blocks.") else torch.float32)
                for k, v in weights.items()}
     grid = torch.cartesian_prod(*[torch.arange(16)] * 3).float()
     inv = 10000 ** (-torch.arange(21).float() / 21)
@@ -82,11 +83,11 @@ def reference(source, batch, *, trace=False, replay=None):
         def normalize(tensor, key):
             t = tensor.reshape(1, -1, 12, 128)
             scale = weights[name + "." + key + "_rms_norm.gamma"].float()
-            t = (F.normalize(t.float(), dim=-1) * scale * math.sqrt(128)).bfloat16()
+            t = (F.normalize(t.float(), dim=-1) * scale * math.sqrt(128)).to(dtype)
             if context is None:
                 real, imag = t.float().reshape(1, -1, 12, 64, 2).unbind(-1)
                 t = torch.stack((real * cos - imag * sin, real * sin + imag * cos), -1)
-                t = t.flatten(-2).bfloat16()
+                t = t.flatten(-2).to(dtype)
             return t.transpose(1, 2)
 
         if context is None:
@@ -102,29 +103,47 @@ def reference(source, batch, *, trace=False, replay=None):
         phase = float(1000 * t) * frequencies
         time_input = torch.cat((phase.cos(), phase.sin()))[None]
         time_hidden = linear(F.silu(linear(time_input, "t_embedder.mlp.0")), "t_embedder.mlp.2")
-        modulation = linear(F.silu(time_hidden), "adaLN_modulation.1").bfloat16()
-        x = linear(state.reshape(1, -1, 8), "input_layer").bfloat16()
-        for i in range(30):
+        modulation = linear(F.silu(time_hidden), "adaLN_modulation.1").to(dtype)
+        x = linear(state.reshape(1, -1, 8), "input_layer").to(dtype)
+        if probe is not None:
+            modulation = probe("modulation", modulation)
+            x = probe("input", x)
+
+        def block(x, i, *, split=False):
             prefix = f"blocks.{i}."
             mod = modulation + weights[prefix + "modulation"]
             shift, scale, gate, shift_ff, scale_ff, gate_ff = mod[:, None].chunk(6, -1)
-            h = F.layer_norm(x.float(), (1536,), eps=1e-6).bfloat16()
+            h = F.layer_norm(x.float(), (1536,), eps=1e-6).to(dtype)
             x = x + gate * attention(h * (1 + scale) + shift, prefix + "self_attn")
+            if split:
+                x = probe("block_0_self", x)
             h = F.layer_norm(x.float(), (1536,), weights[prefix + "norm2.weight"].float(),
                              weights[prefix + "norm2.bias"].float(), eps=1e-6)
-            x = x + attention(h.bfloat16(), prefix + "cross_attn", context)
-            h = F.layer_norm(x.float(), (1536,), eps=1e-6).bfloat16()
+            x = x + attention(h.to(dtype), prefix + "cross_attn", context)
+            if split:
+                x = probe("block_0_cross", x)
+            h = F.layer_norm(x.float(), (1536,), eps=1e-6).to(dtype)
             h = linear(h * (1 + scale_ff) + shift_ff, prefix + "mlp.mlp.0")
-            x = x + gate_ff * linear(F.gelu(h, approximate="tanh"), prefix + "mlp.mlp.2")
+            return x + gate_ff * linear(F.gelu(h, approximate="tanh"), prefix + "mlp.mlp.2")
+
+        if probe is not None:
+            # Extra replay isolates each residual without altering the whole-block comparison.
+            probe("block_0_ff", block(x, 0, split=True))
+        for i in range(30):
+            x = block(x, i)
+            if probe is not None:
+                x = probe(f"block_{i}", x)
         return linear(F.layer_norm(x.float(), (1536,)), "out_layer").reshape(SHAPE)
 
     with torch.inference_mode():
         x = torch.from_numpy(batch["noise"]).to("mps")
-        tokens = torch.from_numpy(batch["conditioning"]).to("mps", dtype=torch.bfloat16)
+        tokens = torch.from_numpy(batch["conditioning"]).to("mps", dtype=dtype)
         blank = torch.zeros_like(tokens)
         states = []
         steps = np.linspace(1, 0, 13)
         steps = 5 * steps / (1 + 4 * steps)
+        if probe is not None:
+            return predict(x, steps[-2], tokens).cpu().numpy()
         for index, (t, prev) in enumerate(zip(steps, steps[1:])):
             # For local error, both backends must start each update from the same state.
             if replay is not None and index:
@@ -202,6 +221,50 @@ def run(args, root):
     print(json.dumps(report, indent=2))
 
 
+def block_inputs(directory):
+    """Reuse the conditioning and penultimate state from one saved MLX trajectory."""
+    batch = load_file(directory / "inputs.safetensors")
+    states = load_file(directory / "mlx-trace.safetensors")["states"]
+    if states.shape != (12, *SHAPE) or states.dtype != np.float32 or not np.isfinite(states).all():
+        raise ValueError("expected 12 finite FP32 MLX states")
+    return {"noise": states[-2], "conditioning": batch["conditioning"]}
+
+
+def block_metrics(expected, actual):
+    if expected.shape != actual.shape or not np.isfinite(expected).all() or not np.isfinite(actual).all():
+        raise ValueError("expected matching finite block activations")
+    error = np.sqrt(np.mean(np.square(expected - actual), dtype=np.float64))
+    scale = np.sqrt(np.mean(np.square(actual), dtype=np.float64))
+    return {"rmse": float(error), "relative_rmse": float(error / scale) if scale else None}
+
+
+def compare_blocks(args, root):
+    """Replay each block on identical hidden states and shared modulation."""
+    import torch
+    from safetensors import safe_open
+
+    batch = block_inputs(args.blocks_from)
+    data = root / "block-inputs.safetensors"
+    save_file(batch, data)
+    report = {}
+    for mode in ("bf16", "fp32"):
+        output = root / f"blocks-{mode}.safetensors"
+        command = "--trace-blocks-fp32" if mode == "fp32" else "--trace-blocks"
+        subprocess.run([args.cli.resolve(), command, args.source, data, output],
+                       stdout=subprocess.DEVNULL, check=True)
+        rows = {}
+        with safe_open(str(output), framework="numpy") as arrays:
+            def probe(name, value):
+                target = arrays.get_tensor("block_0" if name == "block_0_ff" else name)
+                rows[name] = block_metrics(value.float().cpu().numpy(), target)
+                return torch.from_numpy(target).to("mps", dtype=value.dtype)
+
+            velocity = reference(args.source, batch, probe=probe, fp32=mode == "fp32")
+            rows["output_projection"] = block_metrics(velocity, arrays.get_tensor("velocity"))
+        report[mode] = rows
+    print(json.dumps(report, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, type=Path)
@@ -212,6 +275,7 @@ def main():
                         help="Also repeat each PyTorch step from the same input as MLX (implies --trace)")
     parser.add_argument("--output", type=Path, help="New directory for inputs and both latents")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--blocks-from", type=Path, help="Compare final-step blocks from a saved trace directory")
     group.add_argument("--inputs", type=Path, help="Use an existing sparse flow input file")
     group.add_argument("--seed", type=int, default=42)
     parser.add_argument("--zero-conditioning", action="store_true",
@@ -220,12 +284,15 @@ def main():
     args.trace = args.trace or args.replay_mlx
     if args.inputs and args.zero_conditioning:
         parser.error("--zero-conditioning cannot override --inputs")
+    if args.blocks_from and (args.trace or args.zero_conditioning or args.decoder):
+        parser.error("--blocks-from uses a saved trajectory and cannot sample or decode")
+    operation = compare_blocks if args.blocks_from else run
     if args.output:
         args.output.mkdir(parents=True)
-        run(args, args.output)
+        operation(args, args.output)
     else:
         with tempfile.TemporaryDirectory() as tmp:
-            run(args, Path(tmp))
+            operation(args, Path(tmp))
 
 
 if __name__ == "__main__":

@@ -119,6 +119,7 @@ batch, X, Y, Z, channel for dense grids.
 | --- | --- | --- | --- |
 | `--sample-sparse` | Original BF16 flow | `noise` [1,16,16,16,8] and `conditioning` [1,N,1024] | FP32 `latent` [1,16,16,16,8] |
 | `--trace-sparse` | Original BF16 flow | Same as `--sample-sparse` | FP32 `states` [12,1,16,16,16,8] in step order |
+| `--trace-blocks` and `--trace-blocks-fp32` | Original BF16 flow | Same keys as sampling, with step 11 state in `noise` | FP32 activations and velocity |
 | `--decode-sparse` | Converted decoder | `latent` [1,16,16,16,8] | FP32 `logits` [1,64,64,64,1], Int32 `coords_32` and `coords_64` [N,4] |
 
 The sampler uses the default 12-step sparse preset. The trace excludes
@@ -127,6 +128,11 @@ file from `--sample-sparse` or the comparison script for decoding.
 Coordinate columns
 are batch, X, Y and Z, sorted lexicographically. Empty results retain
 shape [0,4].
+
+Block traces store `input`, `block_0` through `block_29`, `block_0_self`
+and `block_0_cross` as [1,4096,1536], plus `modulation` [1,9216] and
+`velocity` [1,16,16,16,8]. Both modes require the original BF16 tensor
+types and shapes. FP32 promotion happens in memory for diagnostics only.
 
 ## Licenses
 

@@ -56,12 +56,12 @@ trellis.2-mlx-swift/
 │           ├── pipeline.json            # Verbatim copy of microsoft/TRELLIS.2-4B pipeline.json
 │           └── normalization.json       # Shape/tex mean+std extracted from pipeline.json
 ├── scripts/
-│   ├── compare_sparse_flow.py      # Optional PyTorch MPS vs MLX trace, replay and occupancy checks
+│   ├── compare_sparse_flow.py      # Optional PyTorch MPS vs MLX step, block and occupancy checks
 │   ├── compare_sparse_decoder.py   # Optional CPU PyTorch vs MLX diagnostic
 │   ├── convert_weights.py          # Checkpoint mapping (8), manifest/normalization writing; mixed-precision decoder conversion
 │   └── test_convert_weights.py     # unittest for the mapping, manifest, header reading, conversion
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D15
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D16
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)

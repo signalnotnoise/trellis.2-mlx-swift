@@ -246,6 +246,30 @@ class SparseFlowMetricTests(unittest.TestCase):
                 np.testing.assert_array_equal(latent, states[-1])
             np.testing.assert_array_equal(load_file(root / "torch-replay.safetensors")["states"], replay)
 
+    def test_block_probe_uses_step_eleven_and_preserves_conditioning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            batch = flow.inputs(42)
+            states = np.zeros((12, *flow.SHAPE), dtype=np.float32)
+            states[-2] = 11
+            save_file(batch, root / "inputs.safetensors")
+            trace = root / "mlx-trace.safetensors"
+            save_file({"states": states}, trace)
+            probe = flow.block_inputs(root)
+            np.testing.assert_array_equal(probe["noise"], states[-2])
+            np.testing.assert_array_equal(probe["conditioning"], batch["conditioning"])
+            save_file({"states": states[:-1]}, trace)
+            with self.assertRaises(ValueError):
+                flow.block_inputs(root)
+
+    def test_block_metrics_use_mlx_rms_and_reject_invalid_values(self):
+        a = np.ones((1, 2, 3), dtype=np.float32)
+        self.assertEqual(flow.block_metrics(a, 2 * a), {"rmse": 1, "relative_rmse": 0.5})
+        self.assertIsNone(flow.block_metrics(a, a * 0)["relative_rmse"])
+        for bad in (a.ravel(), a * np.nan):
+            with self.assertRaises(ValueError):
+                flow.block_metrics(bad, a)
+
     def test_metrics_distinguish_scale_direction_and_invalid_data(self):
         a = np.ones(flow.SHAPE, dtype=np.float32)
         report = flow.metrics(a, -2 * a)

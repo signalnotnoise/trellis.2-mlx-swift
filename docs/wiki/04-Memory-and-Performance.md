@@ -54,6 +54,16 @@ Only guided steps require two model predictions. The optional
 tensor payload) and stacks them for export. Normal sampling and the image
 pipeline install no observer. Replay adds a second PyTorch sampling pass.
 
+The expanded GELU activation has 4096 × 8192 elements. Its FP32
+representation is 128 MiB before rounding back to BF16. Actual peak
+memory depends on kernel fusion and allocation reuse.
+
+Block tracing is a separate manual diagnostic. The 33 exported hidden
+states occupy 792 MiB per file before modulation, velocity and metadata.
+Allow space for two traces and temporary serialization buffers. FP32
+mode doubles the model parameter payload. The script runs one mode
+at a time and removes temporary files unless `--output` is supplied.
+
 ## Standing rules for M1+
 
 - Keep activations for a stage only as long as the stage needs them;

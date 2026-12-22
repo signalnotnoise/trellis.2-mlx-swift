@@ -10,7 +10,7 @@ package enum SparseStructureDiagnostics {
         return try loadArrays(url: input, stream: .cpu)
     }
 
-    package static func sample(checkpoint: URL, input: URL, trace: Bool = false) throws -> Data {
+    private static func flowInputs(_ input: URL) throws -> (MLXArray, MLXArray) {
         let arrays = try inputs(input)
         guard arrays.count == 2, let noise = arrays["noise"], let tokens = arrays["conditioning"],
               noise.shape == [1, 16, 16, 16, 8], noise.dtype == .float32,
@@ -19,6 +19,21 @@ package enum SparseStructureDiagnostics {
             throw TRELLIS2Error.invalidConfiguration(
                 reason: "expected FP32 noise [1,16,16,16,8] and conditioning [1,N,1024]")
         }
+        return (noise, tokens)
+    }
+
+    package static func blocks(checkpoint: URL, input: URL, float32: Bool) throws -> Data {
+        let (state, tokens) = try flowInputs(input)
+        guard MLX.all(isFinite(state)).item(Bool.self), MLX.all(isFinite(tokens)).item(Bool.self) else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "expected finite state and tokens")
+        }
+        let model = SparseStructureFlowModel()
+        try model.load(from: checkpoint, promoteForDiagnostics: float32)
+        return try saveToData(arrays: model.finalBlockTrace(state: state, context: tokens))
+    }
+
+    package static func sample(checkpoint: URL, input: URL, trace: Bool = false) throws -> Data {
+        let (noise, tokens) = try flowInputs(input)
         var states: [MLXArray] = []
         let record: (MLXArray) -> Void = { states.append($0) }
         let latent = try SparseStructureStage.sample(

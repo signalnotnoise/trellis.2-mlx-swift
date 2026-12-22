@@ -146,3 +146,9 @@ microsoft/TRELLIS.2-4B pipeline.json)
   Observe completed Euler states only for diagnostics. Compare independent
   trajectories, then replay the PyTorch updates using MLX input states.
   Keep the standalone latent format and public sampling API unchanged.
+- **D16 (2026-12-22) Promote the sparse flow GELU calculation.** Replay
+  the final positive prediction block by block with shared inputs and a
+  diagnostic FP32 control. Evaluate the tanh GELU approximation in FP32,
+  then round to the backbone dtype before the contraction. Keep original
+  BF16 weights and projections. The seed 42 zero-token run improved at
+  both grid resolutions. Real-image and multi-seed validation remain open.

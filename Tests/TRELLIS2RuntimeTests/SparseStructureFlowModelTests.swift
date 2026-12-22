@@ -23,6 +23,17 @@ final class SparseStructureFlowModelTests: XCTestCase {
         XCTAssertTrue(expected.isEmpty)
     }
 
+    func testFeedForwardGELURoundsOnlyAfterFloat32Approximation() {
+        let values: [Float] = [-3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 2, 3]
+        let expected = values.map { x in
+            let phase = sqrt(2 / Float.pi) * (x + 0.044715 * x * x * x)
+            return 0.5 * x * (1 + tanh(phase))
+        }
+        let result = Flow.Block.activation(MLXArray(values).asType(.bfloat16))
+        XCTAssertEqual(result.dtype, .bfloat16)
+        XCTAssertEqual(result.asArray(Float.self), MLXArray(expected).asType(.bfloat16).asArray(Float.self))
+    }
+
     func testRotaryAxisOrderAndPadding() {
         let rotation = Flow.Rotation(.init(resolution: 2, width: 8, heads: 1))
         let input = MLXArray(Array(repeating: [Float(1), 0, 1, 0, 1, 0, 1, 0], count: 8)
@@ -74,11 +85,27 @@ final class SparseStructureFlowModelTests: XCTestCase {
         let blank = try model.sample(noise: noise, context: .zeros(context.shape), parameters: p)
         XCTAssertNotEqual(values, blank.asArray(Float.self))
 
+        for promote in [false, true] {
+            let diagnostic = Flow(model.dimensions)
+            try diagnostic.load(from: url, promoteForDiagnostics: promote)
+            XCTAssertEqual(diagnostic.input.weight.dtype, promote ? .float32 : .bfloat16)
+            let trace = diagnostic.finalBlockTrace(state: noise, context: context)
+            XCTAssertEqual(Set(trace.keys), ["input", "modulation", "block_0_self", "block_0_cross", "block_0", "velocity"])
+            XCTAssertEqual(trace["modulation"]?.shape, [1, 96])
+            XCTAssertEqual(trace["block_0"]?.shape, [1, 8, 16])
+            XCTAssertEqual(trace["velocity"]?.shape, noise.shape)
+            for value in trace.values {
+                XCTAssertEqual(value.dtype, .float32)
+                XCTAssertTrue(value.asArray(Float.self).allSatisfy(\.isFinite))
+            }
+        }
+
         for bad: MLXArray? in [nil, .zeros([8], dtype: .float16), .zeros([7], dtype: .bfloat16)] {
             var invalid = weights
             invalid["out_layer.bias"] = bad
             try save(arrays: invalid, url: url)
             XCTAssertThrowsError(try model.load(from: url))
+            XCTAssertThrowsError(try model.load(from: url, promoteForDiagnostics: true))
         }
         weights["unexpected"] = .zeros([8], dtype: .bfloat16)
         try save(arrays: weights, url: url)
