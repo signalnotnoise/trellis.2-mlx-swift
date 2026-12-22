@@ -158,3 +158,8 @@ microsoft/TRELLIS.2-4B pipeline.json)
   44, leaving their mean effectively unchanged. Report seed 42 separately
   because it informed the precision change. Validate real conditioning
   before drawing conclusions about image quality.
+- **D18 (2026-12-22) Retain FP32 GELU after paired seed 44 replay.**
+  The current sampler had lower local error at every step on its own
+  trajectory. The final reversal also occurred with PyTorch applying the
+  last update to each build's incoming state. Keep the production schedule
+  unchanged. This synthetic result leaves real-image validation open.

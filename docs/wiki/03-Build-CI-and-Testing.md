@@ -237,8 +237,8 @@ done
 ```
 
 Each run generates one noise and conditioning file and runs one independent
-PyTorch trajectory. The baseline only samples the final latent, even when
-tracing the current build. The report adds `baseline` for latent metrics
+PyTorch trajectory. By default the baseline only samples the final
+latent, even when tracing the current build. The report adds `baseline` for latent metrics
 and `shared_mlx_decoder.baseline` for the optional grid metrics. The
 current CLI decodes all latents using a single converted checkpoint.
 
@@ -258,3 +258,40 @@ At 64³, disagreements fell from 1,061 to 930 on seed 43 and rose from
 115 to 158 on seed 44. The unweighted mean IoU for the two new seeds
 was 94.85% for both builds. The seed 42 improvement did not consistently
 generalize. Synthetic zero tokens do not exercise real image guidance.
+
+### Replay both sampler builds
+
+Add `--trace-baseline --replay-mlx` to the two-build command above.
+Both CLIs must support `--trace-sparse`. The baseline writes
+`baseline-trace.safetensors`, `baseline-torch-replay.safetensors` and
+`baseline-replay.safetensors` alongside the current build's files.
+Compare `steps` with `baseline.steps`. When decoding, each build has
+its own `last_step_replay` inside its grid report.
+
+For each step, three comparisons distinguish the effects of the incoming
+state and the update itself.
+
+- `rmse` compares independent MLX and PyTorch trajectories.
+- `local_rmse` compares MLX and PyTorch updates from the same MLX state.
+- `propagated_rmse` compares two PyTorch updates, one from the MLX state
+  and one from the independent PyTorch state.
+
+The underlying differences are vectors. Their RMS magnitudes cannot be
+added to recover the total error.
+
+Seed 44 with zero conditioning reproduced the earlier final latents exactly
+for both CLIs and PyTorch. The current build had lower local RMSE on all
+12 steps and lower independent RMSE through step 11. At step 12, even
+PyTorch produced a larger deviation when starting from the current
+build's state than when starting from the baseline's state.
+
+| Build | Step 11 RMSE | Step 12 local RMSE | Step 12 propagated RMSE | Step 12 RMSE | 64³ replay differences |
+| --- | --- | --- | --- | --- | --- |
+| Baseline | 0.004759 | 0.003683 | 0.018765 | 0.019130 | 15 |
+| Current | 0.003239 | 0.002781 | 0.020938 | 0.020973 | 17 |
+
+The last column compares each build with its own final PyTorch replay
+through the shared MLX decoder. Independent trajectories disagreed on
+115 and 158 voxels respectively. A smaller incoming RMSE can still lead
+to a larger final error. Each build follows its own path, so these local
+errors do not compare both kernels at a common state after step one.

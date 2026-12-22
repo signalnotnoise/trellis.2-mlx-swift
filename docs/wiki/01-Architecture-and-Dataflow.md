@@ -92,7 +92,10 @@ conditioning as the CLI. Optionally, one converted MLX decoder processes
 both latents so the grid comparison isolates differences from sampling.
 With a baseline CLI, the script also samples the same input file using
 the earlier build. Both versions share the same PyTorch reference and
-the current CLI performs all decoding.
+the current CLI performs all decoding. Paired tracing keeps both
+independent trajectories. For each replay, PyTorch starts each step from
+the preceding state of the build under test. Only the first step shares
+the same starting state across builds by construction.
 An internal observer can collect the evaluated FP32 state once per Euler
 update, after both guidance branches have been combined. Replay starts
 each PyTorch update from the preceding MLX state, using the original

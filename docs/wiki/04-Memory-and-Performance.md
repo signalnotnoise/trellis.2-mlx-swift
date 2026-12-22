@@ -52,7 +52,10 @@ in float32. Each step evaluates the new state and discards its history.
 Only guided steps require two model predictions. The optional
 `--trace-sparse` command retains 12 evaluated FP32 states (1.5 MiB of
 tensor payload) and stacks them for export. Normal sampling and the image
-pipeline install no observer. Replay adds a second PyTorch sampling pass.
+pipeline install no observer. Replay adds a second PyTorch sampling pass. Paired replay adds
+one more pass for the baseline. For all-zero conditioning the reference
+reuses the positive prediction for the identical negative branch and
+still evaluates the full guidance expression in FP32.
 
 The expanded GELU activation has 4096 × 8192 elements. Its FP32
 representation is 128 MiB before rounding back to BF16. Actual peak

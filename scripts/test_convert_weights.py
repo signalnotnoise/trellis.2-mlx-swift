@@ -246,6 +246,47 @@ class SparseFlowMetricTests(unittest.TestCase):
                 np.testing.assert_array_equal(latent, states[-1])
             np.testing.assert_array_equal(load_file(root / "torch-replay.safetensors")["states"], replay)
 
+    def test_paired_trace_replays_each_build_from_its_own_states(self):
+        current, old = Path("current").resolve(), Path("old").resolve()
+        states = np.ones((12, *flow.SHAPE), dtype=np.float32)
+        traces = {current: states * 2, old: states * 5}
+        decoded = []
+
+        def invoke(command, **kwargs):
+            cli, operation, _, data, output = command
+            if operation == "--trace-sparse":
+                save_file({"states": traces[cli]}, output)
+                return
+            self.assertEqual((cli, operation), (current, "--decode-sparse"))
+            decoded.append(data.stem)
+            latent = load_file(data)["latent"]
+            save_file({"logits": latent}, output)
+
+        def compare(expected, observed):
+            return {"difference": float((observed["logits"] - expected).mean())}
+
+        argv = ["compare_sparse_flow.py", "--source", "flow.safetensors", "--cli", "current",
+                "--baseline-cli", "old", "--trace-baseline", "--replay-mlx", "--decoder", "decoder.safetensors"]
+        with patch.object(sys, "argv", argv), patch.object(flow.subprocess, "run", invoke), \
+                patch.object(flow, "convert_checkpoint_file"), patch.object(flow, "compare_grids", compare), \
+                patch.object(flow, "reference", side_effect=[states, states * 3, states * 7]) as predict, \
+                patch("builtins.print") as output:
+            flow.main()
+        self.assertEqual(predict.call_count, 3)
+        for call, cli in zip(predict.call_args_list[1:], (current, old)):
+            np.testing.assert_array_equal(call.kwargs["replay"], traces[cli])
+        report = json.loads(output.call_args.args[0])
+        self.assertEqual(report["steps"][-1]["local_rmse"], 1)
+        self.assertEqual(report["baseline"]["steps"][-1]["local_rmse"], 2)
+        self.assertEqual(report["steps"][-1]["propagated_rmse"], 2)
+        self.assertEqual(report["baseline"]["steps"][-1]["propagated_rmse"], 6)
+        self.assertEqual(set(decoded), {"mlx", "torch", "baseline", "replay", "baseline-replay"})
+        grids = report["shared_mlx_decoder"]
+        self.assertEqual(grids["difference"], 1)
+        self.assertEqual(grids["baseline"]["difference"], 4)
+        self.assertEqual(grids["last_step_replay"]["difference"], -1)
+        self.assertEqual(grids["baseline"]["last_step_replay"]["difference"], -2)
+
     def test_baseline_reuses_inputs_reference_and_current_decoder(self):
         current, old = Path("current").resolve(), Path("old").resolve()
         samples = []
