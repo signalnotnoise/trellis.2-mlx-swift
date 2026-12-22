@@ -97,7 +97,7 @@ public struct SamplerParameters: Equatable, Codable, Sendable {
         guidanceRescale = try container.decode(Double.self, forKey: .guidanceRescale)
         let interval = try container.decode([Double].self, forKey: .guidanceInterval)
         guard interval.count == 2, interval[0] <= interval[1] else {
-            throw TRELLIS2Error.invalidConfiguration("guidance_interval must be an increasing pair")
+            throw TRELLIS2Error.invalidConfiguration(reason: "guidance_interval must be an increasing pair")
         }
         guidanceInterval = interval[0]...interval[1]
         rescaleT = try container.decode(Double.self, forKey: .rescaleT)
