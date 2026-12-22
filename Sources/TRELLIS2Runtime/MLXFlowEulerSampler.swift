@@ -9,16 +9,21 @@ enum MLXFlowEulerSampler {
     /// the requested conditioning branch. Its velocity must match the state.
     static func sample(
         noise: MLXArray, parameters p: SamplerParameters,
-        onStep: ((MLXArray) -> Void)? = nil,
+        completedSteps: Int = 0, onStep: ((MLXArray) -> Void)? = nil,
         model: (MLXArray, MLXArray, Branch) throws -> MLXArray
     ) throws -> MLXArray {
         try p.validate()
         guard noise.ndim >= 2, noise.size > 0, Float(p.guidanceStrength).isFinite else {
             throw TRELLIS2Error.invalidConfiguration(reason: "expected nonempty batched noise and finite guidance")
         }
+        guard (0..<p.steps).contains(completedSteps) else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "expected at least one remaining Euler step")
+        }
+        // A diagnostic restart replaces only the state, preserving the original
+        // time warp, guidance interval and number of schedule subdivisions.
         var state = noise.asType(.float32)
-        var t = 1.0
-        for step in 1...p.steps {
+        var t = FlowEulerSampler.timestep(completedSteps, steps: p.steps, rescaleT: p.rescaleT)
+        for step in (completedSteps + 1)...p.steps {
             try Task.checkCancellation()
             let next = FlowEulerSampler.timestep(step, steps: p.steps, rescaleT: p.rescaleT)
             let time = MLXArray.full([state.shape[0]], values: MLXArray(Float(1000 * t)))

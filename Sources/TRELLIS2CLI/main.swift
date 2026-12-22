@@ -11,7 +11,7 @@ private func printUsage() {
                   [--seed N] [--pipeline 512|1024|1024_cascade|1536_cascade]
       TRELLIS2CLI --condition-sparse <dino.safetensors> <cutout.png> <inputs.safetensors> [--seed N]
       TRELLIS2CLI --trace-condition <dino.safetensors> <cutout.png> <trace.safetensors>
-      TRELLIS2CLI --sample-sparse <flow.safetensors> <inputs.safetensors> <latent.safetensors>
+      TRELLIS2CLI --sample-sparse <flow.safetensors> <inputs.safetensors> <latent.safetensors> [--resume-after N]
       TRELLIS2CLI --trace-sparse <flow.safetensors> <inputs.safetensors> <trace.safetensors>
       TRELLIS2CLI --trace-blocks[-fp32] <flow.safetensors> <inputs.safetensors> <blocks.safetensors>
       TRELLIS2CLI --decode-sparse <decoder.safetensors> <latent.safetensors> <output.safetensors>
@@ -28,6 +28,7 @@ private func printUsage() {
       --trace-condition     Export normalized pixels and DINOv3 tokens for comparison.
       --sample-sparse       Sample one latent from float32 noise [1,16,16,16,8]
                             and conditioning [1,N,1024] using the sparse preset.
+      --resume-after N      Treat noise as the state after step N (1–11) for --sample-sparse.
       --trace-sparse        Save all 12 post-step float32 states for comparison.
       --trace-blocks        Trace final-step positive velocity using step 11 state as noise.
       --trace-blocks-fp32   Repeat with BF16 weights promoted to float32 for diagnosis.
@@ -86,6 +87,7 @@ case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sampl
         exit(2)
     }
     var config = TRELLIS2Configuration.upstreamDefault
+    var completedSteps = 0
     var flags = arguments.dropFirst(pathCount + 1)
     var seen = Set<String>()
     while let flag = flags.popFirst() {
@@ -95,6 +97,9 @@ case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sampl
         }
         if flag == "--seed", direct || first == "--condition-sparse", let seed = UInt64(value) {
             config.seed = seed
+        } else if flag == "--resume-after", first == "--sample-sparse", let step = Int(value),
+                  (1..<config.sparseStructureSampler.steps).contains(step) {
+            completedSteps = step
         } else if flag == "--pipeline", direct, let pipeline = TRELLIS2PipelineType(rawValue: value) {
             config.pipelineType = pipeline
         } else {
@@ -130,7 +135,7 @@ case "--sparse-coordinates", "--condition-sparse", "--trace-condition", "--sampl
                 checkpoint: checkpoint, input: input, float32: first == "--trace-blocks-fp32")
         default:
             data = try SparseStructureDiagnostics.sample(
-                checkpoint: checkpoint, input: input, trace: first == "--trace-sparse")
+                checkpoint: checkpoint, input: input, trace: first == "--trace-sparse", completedSteps: completedSteps)
         }
         try data.write(to: output, options: .withoutOverwriting)
         print("Wrote sparse results to \(output.path)")

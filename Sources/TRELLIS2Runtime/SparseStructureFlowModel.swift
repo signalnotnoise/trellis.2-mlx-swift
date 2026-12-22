@@ -194,7 +194,7 @@ final class SparseStructureFlowModel: Module {
 
     func sample(
         noise: MLXArray, context: MLXArray, parameters: SamplerParameters,
-        onStep: ((MLXArray) -> Void)? = nil
+        completedSteps: Int = 0, onStep: ((MLXArray) -> Void)? = nil
     ) throws -> MLXArray {
         let d = dimensions
         let r = d.resolution
@@ -206,7 +206,9 @@ final class SparseStructureFlowModel: Module {
         let positive = context.asType(.bfloat16)
         let negative = MLXArray.zeros(context.shape, dtype: .bfloat16)
         let frequencies = Self.timeFrequencies()
-        return try MLXFlowEulerSampler.sample(noise: noise, parameters: parameters, onStep: onStep) { state, time, branch in
+        return try MLXFlowEulerSampler.sample(
+            noise: noise, parameters: parameters, completedSteps: completedSteps, onStep: onStep
+        ) { state, time, branch in
             self.predict(state, time: time, context: branch == .positive ? positive : negative,
                          rotation: rotation, frequencies: frequencies)
         }

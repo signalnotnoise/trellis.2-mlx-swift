@@ -24,6 +24,30 @@ final class MLXFlowEulerSamplerTests: XCTestCase {
         }
     }
 
+    func testRestartPreservesEveryRemainingStateAndGuidanceBranch() throws {
+        let p = SamplerParameters.sparseStructure
+        let noise = MLXArray([Float(-1), 2, 0.5, -3], [1, 4])
+        func run(_ start: MLXArray, after count: Int) throws -> [[Float]] {
+            var states: [MLXArray] = []
+            _ = try MLXFlowEulerSampler.sample(
+                noise: start, parameters: p, completedSteps: count, onStep: { states.append($0) }
+            ) { state, time, branch in
+                let strength: Float = branch == .positive ? 0.25 : -0.1
+                return state * strength + time * Float(0.0001)
+            }
+            return states.map { $0.asArray(Float.self) }
+        }
+        let full = try run(noise, after: 0)
+        XCTAssertEqual(full.count, p.steps)
+        for count in 1..<p.steps {
+            let start = MLXArray(full[count - 1], noise.shape)
+            XCTAssertEqual(try run(start, after: count), Array(full.dropFirst(count)))
+        }
+        for count in [-1, p.steps, Int.max] {
+            XCTAssertThrowsError(try run(noise, after: count))
+        }
+    }
+
     func testIntervalAndWarpedModelTime() throws {
         let p = SamplerParameters(steps: 2, guidanceStrength: 3, guidanceRescale: 0,
                                   guidanceInterval: 0.9...1, rescaleT: 3)

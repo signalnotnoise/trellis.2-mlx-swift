@@ -363,6 +363,67 @@ class SparseFlowMetricTests(unittest.TestCase):
         self.assertEqual(grids["64"]["iou"], 1)
         self.assertEqual(grids["baseline"]["64"]["iou"], 0)
 
+    def test_fp32_reference_flag_forwarded_and_validated(self):
+        states = np.ones((12, *flow.SHAPE), dtype=np.float32)
+
+        def sample(command, **kwargs):
+            key = "states" if command[1] == "--trace-sparse" else "latent"
+            value = states if key == "states" else states[-1]
+            save_file({key: value}, command[-1])
+
+        base_argv = ["compare_sparse_flow.py", "--cli", "cli", "--source", "flow.safetensors"]
+        with patch.object(sys, "argv", base_argv), patch.object(flow.subprocess, "run", sample), \
+                patch.object(flow, "reference", return_value=states[-1]) as predict, \
+                patch("builtins.print") as output:
+            flow.main()
+        predict.assert_called_once()
+        self.assertFalse(predict.call_args.kwargs["fp32"])
+        self.assertEqual(json.loads(output.call_args.args[0])["reference_dtype"], "bfloat16")
+
+        fp32_argv = [*base_argv, "--fp32-reference", "--replay-mlx"]
+        with patch.object(sys, "argv", fp32_argv), patch.object(flow.subprocess, "run", sample), \
+                patch.object(flow, "reference", side_effect=[states, states]) as predict, \
+                patch("builtins.print") as output:
+            flow.main()
+        self.assertEqual(predict.call_count, 2)
+        for call in predict.call_args_list:
+            self.assertTrue(call.kwargs["fp32"])
+        self.assertEqual(json.loads(output.call_args.args[0])["reference_dtype"], "float32")
+
+        for bad in (["--fp32-reference", "--blocks-from", "/tmp/x"],
+                    ["--fp32-reference", "--resume-from", "/tmp/x", "--resume-after", "1"]):
+            with patch.object(sys, "argv", [*base_argv, *bad]), \
+                    patch("sys.stderr"), self.assertRaises(SystemExit):
+                flow.main()
+
+    def test_restart_uses_post_step_state_and_original_tokens(self):
+        states = np.zeros((12, *flow.SHAPE), dtype=np.float32)
+        states[8] = 9
+        states[-1] = 12
+        tokens = np.ones((1, 2, 1024), dtype=np.float32)
+
+        def invoke(command, **kwargs):
+            self.assertEqual(command[1], "--sample-sparse")
+            self.assertEqual(command[-2:], ["--resume-after", "9"])
+            batch = load_file(command[3])
+            np.testing.assert_array_equal(batch["noise"], states[8])
+            np.testing.assert_array_equal(batch["conditioning"], tokens)
+            save_file({"latent": states[-1]}, command[4])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            save_file({"conditioning": tokens, "noise": states[0]}, root / "inputs.safetensors")
+            save_file({"states": states}, root / "torch-trace.safetensors")
+            argv = ["compare_sparse_flow.py", "--cli", "cli", "--source", "flow.safetensors",
+                    "--resume-from", tmp, "--resume-after", "9"]
+            with patch.object(sys, "argv", argv), patch.object(flow.subprocess, "run", invoke), \
+                    patch.object(flow, "reference") as predict, patch("builtins.print") as output:
+                flow.main()
+            predict.assert_not_called()
+            report = json.loads(output.call_args.args[0])
+            self.assertEqual(report["completed_by_torch"], 9)
+            self.assertEqual(report["rmse"], 0)
+
     def test_block_probe_uses_step_eleven_and_preserves_conditioning(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

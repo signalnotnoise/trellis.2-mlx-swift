@@ -78,13 +78,19 @@ package enum SparseStructureDiagnostics {
         return try saveToData(arrays: model.finalBlockTrace(state: state, context: tokens))
     }
 
-    package static func sample(checkpoint: URL, input: URL, trace: Bool = false) throws -> Data {
+    package static func sample(
+        checkpoint: URL, input: URL, trace: Bool = false, completedSteps: Int = 0
+    ) throws -> Data {
+        guard (0..<SamplerParameters.sparseStructure.steps).contains(completedSteps),
+              !trace || completedSteps == 0 else {
+            throw TRELLIS2Error.invalidConfiguration(reason: "invalid sparse restart or partial trace")
+        }
         let (noise, tokens) = try flowInputs(input)
         var states: [MLXArray] = []
         let record: (MLXArray) -> Void = { states.append($0) }
         let latent = try SparseStructureStage.sample(
             noise: noise.asArray(Float.self), conditioning: tokens.asArray(Float.self),
-            checkpoint: checkpoint, parameters: .sparseStructure, onStep: trace ? record : nil)
+            checkpoint: checkpoint, parameters: .sparseStructure, completedSteps: completedSteps, onStep: trace ? record : nil)
         return try saveToData(arrays: trace ? ["states": stacked(states, axis: 0)] : ["latent": latent])
     }
 

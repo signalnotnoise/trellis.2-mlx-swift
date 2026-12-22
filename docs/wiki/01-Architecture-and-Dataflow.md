@@ -84,6 +84,13 @@ Normalization runs in
 float32. Velocity returns to the sampler in XYZ-channel order. See the
 [upstream model](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/models/sparse_structure_flow.py).
 
+Note the architectural boundary between M1 and later stages: M1's
+`SparseStructureFlowModel` operates on a **dense** 16³ = 4,096 grid with
+standard 4D global attention (no `cu_seqlens` or spatial windowing).
+M2/M3 SLat flow models (`structured_latent_flow.py`) operate on
+variable-length sparse voxel sequences and will require single-batch
+global reshaping or masked/per-window sparse attention.
+
 ## Sparse stage diagnostics
 
 The CLI calls the same sampler, decoder forward and occupancy extraction
@@ -92,8 +99,14 @@ occupancy grids from a single decoder evaluation. The optional reference
 script reads the original tensors in PyTorch and compares against the
 Swift CLI using the same latent. For sparse flow the reference runs
 the 12-step schedule on PyTorch MPS, starting with the same noise and
-conditioning as the CLI. Optionally, one converted MLX decoder processes
-both latents so the grid comparison isolates differences from sampling.
+conditioning as the CLI. It promotes `F.gelu(..., approximate="tanh")`
+to FP32 before rounding back to the torso dtype so it avoids PyTorch
+MPS's low-precision BF16 tanh-GELU kernel and matches PyTorch CPU/CUDA
+and Swift MLX. Pass `--fp32-reference` to promote the PyTorch reference
+torso to FP32 as a precision gold standard (recorded as
+`reference_dtype` in the JSON report). Optionally, one converted MLX
+decoder processes both latents so the grid comparison isolates
+differences from sampling.
 With a baseline CLI, the script also samples the same input file using
 the earlier build. Both versions share the same PyTorch reference and
 the current CLI performs all decoding. Paired tracing keeps both
@@ -111,6 +124,15 @@ to the MLX output after measuring each block and uses MLX shared
 modulation. A second pass through block 0 resets the state after each
 attention residual to isolate the feed-forward update. The output
 projection comparison includes final normalization.
+
+### Restarting from a saved state
+
+A diagnostic restart uses the same flow predictor and Euler loop as a
+complete sample. After N completed updates the initial model time is
+1000 times the warped timestep at index N in the original 12-step preset.
+The next update is step N+1. Guidance is evaluated at the original times.
+A restart continues from one saved state through to the end. Per-step
+replay resets to a saved state before every update.
 
 ## Normalization
 

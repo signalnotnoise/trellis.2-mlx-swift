@@ -133,6 +133,13 @@ shape. Only the direct command accepts `--pipeline`. Values `512`,
 non-cascade `1024` mode selects a 64³ grid. These names select the sparse
 grid only. No shape or texture model runs.
 
+For a diagnostic restart, append `--resume-after N` to `--sample-sparse`.
+N must be 1 through 11. Put the FP32 state after step N in the `noise`
+slot and supply the original conditioning. The loader can validate shape
+and finiteness but cannot determine the state's step or source. Keep the
+trace, checkpoint and image tokens from one run together. The result is
+a normal final latent. Partial trace export is unsupported.
+
 The sampler uses the default 12-step sparse preset. The trace excludes
 initial noise. Its final slice is the latent. Use the single-key latent
 file from `--sample-sparse` or the comparison script for decoding.

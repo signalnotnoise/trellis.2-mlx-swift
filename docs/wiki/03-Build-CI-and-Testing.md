@@ -377,3 +377,141 @@ The independent CPU decoder on each MLX latent matched the 32³ grid
 exactly. At 64³ it differed by one voxel on seed 42 and none on seed 43.
 The seed 43 discrepancy is visible in the sampled latents before decoding.
 These two trials do not establish the cause or general image quality.
+
+### Finish a saved PyTorch trajectory in MLX
+
+Use the original flow checkpoint, original decoder and a directory
+containing `inputs.safetensors` and `torch-trace.safetensors` from the
+same `--trace` or `--replay-mlx` comparison. For example, to let PyTorch
+perform nine updates and MLX perform the last three,
+
+```bash
+python3 scripts/compare_sparse_flow.py --cli /path/to/TRELLIS2CLI \
+  --source flow.safetensors --decoder ss_dec_conv3d_16l8_fp16.safetensors \
+  --resume-from /tmp/robot-trace --resume-after 9
+```
+
+The script takes the ninth saved state (array index 8), preserves the
+original tokens, and compares the resumed final latent with the saved
+PyTorch final state. Supplying `--decoder` also compares both grids with
+the same MLX decoder. Each restart measures the combined effect of the
+remaining steps. It cannot isolate the error of one intermediate update.
+
+On the same robot cutout at seed 43, run the comparison above for
+direct coordinate export with `--replay-mlx --output /tmp/robot-trace`
+added to the Python command. Use a fresh output directory. In the local
+run, both independent final latents matched their earlier values exactly.
+All 17,764 MLX coordinates matched the direct export. Restarting from
+MLX's own step 9 state also reproduced the uninterrupted latent exactly.
+
+| Step | Independent RMSE | Local RMSE | Propagated RMSE |
+| --- | --- | --- | --- |
+| 1 | 0.000193 | 0.000193 | 0 |
+| 4 | 0.001111 | 0.000395 | 0.000990 |
+| 7 | 0.023585 | 0.001188 | 0.023463 |
+| 10 | 0.145474 | 0.006319 | 0.145359 |
+| 12 | 0.356588 | 0.004722 | 0.356711 |
+
+When PyTorch and MLX both started the last update from MLX step 11,
+the shared decoder returned 34 differing voxels at 64³ (IoU 0.998087).
+For the separate restart experiment below, the reference is always the
+uninterrupted PyTorch trajectory. MLX runs all steps after the handoff.
+
+| PyTorch steps | MLX steps | Final RMSE | 32³ IoU | 64³ differences | 64³ IoU |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 12 | 0.356588 | 0.744368 | 6,523 | 0.687266 |
+| 1 | 11 | 0.282788 | 0.851008 | 4,154 | 0.788708 |
+| 4 | 8 | 0.042399 | 0.990442 | 285 | 0.983801 |
+| 6 | 6 | 0.051296 | 0.991716 | 339 | 0.980732 |
+| 9 | 3 | 0.012696 | 0.998181 | 66 | 0.996221 |
+
+The final geometry is sensitive to small early changes on this input.
+The step 4 handoff outperformed step 6 at 64³, so the measurements
+do not establish a single failure step. They do motivate comparing
+the conditioned and blank velocity predictions in the first four steps.
+
+### Root cause of the robot seed 43 discrepancy
+
+**There is no bug in Swift MLX** (`SparseStructureFlowModel.swift` or
+`MLXFlowEulerSampler.swift`). Every layer matches upstream
+`microsoft/TRELLIS.2` (`sparse_structure_flow.py`, `modulated.py`,
+`attention/modules.py`, `rope.py`, and `flow_euler.py`). On `robot43`
+with real DINOv3 tokens in `--trace-blocks-fp32`, all 30 blocks match
+PyTorch to `2.5e-8`–`4.8e-7` relative RMSE. Per-operation BF16 linear
+(`addMM`), AdaLN modulation `a * (1 + b) + c`, and gated residuals
+`x + gate * y` match PyTorch MPS bit-for-bit (`0.0%` differing
+elements), and MLX BF16 scaled dot-product attention matches exact
+FP32→BF16 to `4.6e-5`–`7.0e-5` relative RMSE (`0.04%`–`0.06%`
+1-ULP boundary ties).
+
+Two separate effects caused the large gap (`68.73%` 64³ IoU) and the
+visible difference on the robot's head:
+
+1. **A PyTorch MPS BF16 GELU bug in `scripts/compare_sparse_flow.py`.**
+   Commit `8de98b2` updated Swift MLX to compute the tanh-GELU
+   activation in FP32 and round once back to BF16 (matching PyTorch CPU
+   and CUDA), but `scripts/compare_sparse_flow.py` still called
+   `F.gelu(h, approximate="tanh")` directly on BF16 tensors on PyTorch
+   MPS. Testing `F.gelu(x_bf16, approximate="tanh")` directly against
+   exact FP32→BF16 showed:
+   - PyTorch CPU BF16: `0.00%` wrong elements (`rel_rmse = 0.0`, exact;
+     matches CUDA semantics).
+   - Swift MLX (`geluApproximate(x.float32).bfloat16`):
+     `rel_rmse = 2.59e-7` (`1.81%` 1-ULP boundary ties).
+   - PyTorch MPS BF16 (pre-fix): **`29.96%` wrong elements**
+     (`rel_rmse = 4.55e-4`, roughly 1,750× worse than MLX) because MPS
+     evaluates the polynomial with low-precision intermediates.
+
+   Promoting `F.gelu` to FP32 in `compare_sparse_flow.py` cut isolated
+   per-block relative RMSE against Swift MLX by **14.2×** on
+   `block_0_ff` (`8.80e-4` → `6.21e-5`), **9.9×** on `block_1`,
+   **11.4×** on `block_2`, and **3.3×** median across all 30 blocks
+   (`9.98e-4` → `3.06e-4`). On `robot43`, agreement between Swift MLX
+   and PyTorch MPS BF16 rose from **68.73% to 79.50%** at 64³
+   (32³: **74.44% to 83.78%**).
+
+2. **What the FP32 gold standard proves about the robot's head.**
+   Promoting the same 640 BF16 checkpoint weights to FP32 inside
+   PyTorch (`--fp32-reference`) provides a high-precision reference
+   using the exact same noise and DINOv3 tokens. Swift MLX BF16 is
+   **much closer to ground truth** than PyTorch MPS BF16:
+
+| Comparison (`robot43`) | Final latent RMSE | 32³ IoU | 64³ IoU |
+| --- | ---: | ---: | ---: |
+| Swift MLX BF16 vs PyTorch FP32 (gold standard) | 0.2107 | 88.25% | 85.63% |
+| PyTorch MPS BF16 (FP32 GELU) vs PyTorch FP32 | 0.3144 | 77.22% | 73.37% |
+| PyTorch MPS BF16 (pre-fix) vs PyTorch FP32 | 0.3842 | 69.60% | 64.41% |
+| Swift MLX BF16 vs PyTorch MPS BF16 (FP32 GELU) | 0.2679 | 83.78% | 79.50% |
+| Swift MLX BF16 vs PyTorch MPS BF16 (pre-fix) | 0.3566 | 74.44% | 68.73% |
+
+   In the side-by-side voxel renders, the curved structure visible on
+   the MLX robot's head was **not** an MLX artifact. Of the **3,429**
+   voxels present in Swift MLX but missing in the pre-fix PyTorch MPS
+   BF16 run, **81.8% (2,804)** are present in the FP32 gold standard —
+   and in the upper/head slices (`z ≥ 40`), **85.2% (1,908 / 2,239)**
+   are in FP32. Conversely, only **6.7% (208 / 3,094)** of the pre-fix
+   PyTorch-MPS-only voxels exist in FP32. The low-precision PyTorch MPS
+   BF16 GELU drifted away from the true shape.
+
+3. **Why `robot43` is ~85.6% vs FP32 while `chair42` (99.58%) and
+   `robot42` (98.90%) are ~99%.** Seed 43 sits near a sensitive region
+   of the 12-step Flow-Euler trajectory under `guidance_strength = 7.5`.
+   Adding a tiny `5e-4` RMSE Gaussian perturbation — the same size as
+   one step of BF16-vs-FP32 rounding (`5.15e-4` at step 1) — to
+   `robot43`'s initial noise and running **pure PyTorch FP32 against
+   pure PyTorch FP32** amplifies **378×** over 12 steps to `0.1888`
+   final latent RMSE and **88.29%** 64³ IoU (2,159 disagreements).
+   Swift MLX BF16 (`0.2107` RMSE, **85.63%** IoU) sits right at the
+   expected BF16 precision floor for this seed.
+
+To run the FP32 gold-standard comparison directly:
+
+```bash
+python3 scripts/compare_sparse_flow.py --cli /path/to/TRELLIS2CLI \
+  --source flow.safetensors --inputs inputs.safetensors \
+  --decoder ss_dec_conv3d_16l8_fp16.safetensors --fp32-reference
+```
+
+The JSON report records `"reference_dtype": "float32"` (or `"bfloat16"`
+by default). `--fp32-reference` cannot be combined with `--blocks-from`
+or `--resume-from`.

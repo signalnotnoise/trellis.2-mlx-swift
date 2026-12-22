@@ -99,7 +99,7 @@ flowchart TD
 | Optional MLX3D adapter and tests | `Integrations/MLX3D/` (node `mlx3d-provider`) |
 | Direct and staged sparse CLI exports | `Sources/TRELLIS2Runtime/SparseStructureDiagnostics.swift` (node `sparse-diagnostics`) |
 | Manual DINOv3 token comparison | `scripts/compare_conditioner.py` (node `conditioner-comparison`) |
-| Paired sampler builds, per-build step replay and BF16/FP32 block replay | `scripts/compare_sparse_flow.py` (node `flow-comparison`) |
+| Paired sampler builds, schedule restarts, per-build step replay, BF16/FP32 block replay, FP32-GELU MPS fix and `--fp32-reference` gold standard | `scripts/compare_sparse_flow.py` (node `flow-comparison`) |
 | Manual PyTorch decoder comparison | `scripts/compare_sparse_decoder.py` (node `decoder-comparison`) |
 | CLI behaviour and exit codes | `Sources/TRELLIS2CLI/main.swift` (node `cli`) |
 | Checkpoint mapping, decoder conversion + bundle writing | `scripts/convert_weights.py` (node `weight-converter`) |

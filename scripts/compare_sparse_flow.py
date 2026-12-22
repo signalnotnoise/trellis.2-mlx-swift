@@ -124,7 +124,10 @@ def reference(source, batch, *, trace=False, replay=None, probe=None, fp32=False
                 x = probe("block_0_cross", x)
             h = F.layer_norm(x.float(), (1536,), eps=1e-6).to(dtype)
             h = linear(h * (1 + scale_ff) + shift_ff, prefix + "mlp.mlp.0")
-            return x + gate_ff * linear(F.gelu(h, approximate="tanh"), prefix + "mlp.mlp.2")
+            # PyTorch MPS computes BF16 tanh-GELU with low-precision intermediates
+            # (~30% element error vs PyTorch CPU/CUDA). Promote to FP32 and round
+            # once back to match PyTorch CPU/CUDA and Swift MLX.
+            return x + gate_ff * linear(F.gelu(h.float(), approximate="tanh").to(dtype), prefix + "mlp.mlp.2")
 
         if probe is not None:
             # Extra replay isolates each residual without altering the whole-block comparison.
@@ -213,13 +216,15 @@ def decode_both(args, root, *, include_replay=False):
         decoder.unlink(missing_ok=True)
 
 
-def sample_cli(cli, source, root, label, trace):
+def sample_cli(cli, source, root, label, trace, *, completed=0):
     """Both builds receive the same saved input file and original weights."""
     operation = "--trace-sparse" if trace else "--sample-sparse"
     suffix = "-trace" if trace else ""
     destination = root / f"{label}{suffix}.safetensors"
-    subprocess.run([cli.resolve(), operation, source, root / "inputs.safetensors", destination],
-                   stdout=subprocess.DEVNULL, check=True)
+    command = [cli.resolve(), operation, source, root / "inputs.safetensors", destination]
+    if completed:
+        command.extend(["--resume-after", str(completed)])
+    subprocess.run(command, stdout=subprocess.DEVNULL, check=True)
     return load_file(destination)["states" if trace else "latent"]
 
 
@@ -227,7 +232,7 @@ def compare_trace(args, root, batch, expected, actual, label):
     """Replay the reference from this build's own pre-update states."""
     steps = trajectory_metrics(expected, actual)
     if args.replay_mlx:
-        replay = reference(args.source, batch, trace=True, replay=actual)
+        replay = reference(args.source, batch, trace=True, replay=actual, fp32=args.fp32_reference)
         for index, (row, local) in enumerate(zip(steps, trajectory_metrics(replay, actual))):
             row["local_rmse"] = local["rmse"]
             # Same PyTorch update, changing only the incoming state.
@@ -246,7 +251,7 @@ def run(args, root):
     actual = sample_cli(args.cli, args.source, root, "mlx", args.trace)
     elapsed = time.monotonic() - start
     print(f"MLX sampling finished in {elapsed:.2f}s", file=sys.stderr, flush=True)
-    expected = reference(args.source, batch, trace=args.trace)
+    expected = reference(args.source, batch, trace=args.trace, fp32=args.fp32_reference)
     if args.trace:
         save_file({"states": expected}, root / "torch-trace.safetensors")
         report = compare_trace(args, root, batch, expected, actual, "mlx")
@@ -257,6 +262,7 @@ def run(args, root):
     report["input"] = str(args.inputs) if args.inputs else {
         "seed": args.seed, "zero_conditioning": args.zero_conditioning,
     }
+    report["reference_dtype"] = "float32" if args.fp32_reference else "bfloat16"
     report["mlx_seconds"] = elapsed
     if args.baseline_cli:
         baseline = sample_cli(args.baseline_cli, args.source, root, "baseline", args.trace_baseline)
@@ -269,13 +275,32 @@ def run(args, root):
     print(json.dumps(report, indent=2))
 
 
+def saved_states(directory, label):
+    states = load_file(directory / f"{label}-trace.safetensors")["states"]
+    if states.shape != (12, *SHAPE) or states.dtype != np.float32 or not np.isfinite(states).all():
+        raise ValueError(f"expected 12 finite FP32 {label} states")
+    return states
+
+
 def block_inputs(directory):
     """Reuse the conditioning and penultimate state from one saved MLX trajectory."""
     batch = load_file(directory / "inputs.safetensors")
-    states = load_file(directory / "mlx-trace.safetensors")["states"]
-    if states.shape != (12, *SHAPE) or states.dtype != np.float32 or not np.isfinite(states).all():
-        raise ValueError("expected 12 finite FP32 MLX states")
-    return {"noise": states[-2], "conditioning": batch["conditioning"]}
+    return {"noise": saved_states(directory, "mlx")[-2], "conditioning": batch["conditioning"]}
+
+
+def resume(args, root):
+    """Finish the saved PyTorch trajectory in MLX without changing the schedule."""
+    directory = args.resume_from
+    steps = args.resume_after
+    states = saved_states(directory, "torch")
+    tokens = load_file(directory / "inputs.safetensors")["conditioning"]
+    save_file({"noise": states[steps - 1], "conditioning": tokens}, root / "inputs.safetensors")
+    actual = sample_cli(args.cli, args.source, root, "mlx", False, completed=steps)
+    save_file({"latent": states[-1]}, root / "torch.safetensors")
+    report = {"completed_by_torch": steps, **metrics(states[-1], actual)}
+    if args.decoder:
+        report["shared_mlx_decoder"] = decode_both(args, root)
+    print(json.dumps(report, indent=2))
 
 
 def block_metrics(expected, actual):
@@ -327,8 +352,12 @@ def main():
     parser.add_argument("--trace", action="store_true", help="Compare all 12 post-step states")
     parser.add_argument("--replay-mlx", action="store_true",
                         help="Also repeat each PyTorch step from the same input as MLX (implies --trace)")
+    parser.add_argument("--fp32-reference", action="store_true",
+                        help="Promote the PyTorch reference torso to FP32 as a precision gold standard")
     parser.add_argument("--output", type=Path, help="New directory for inputs and both latents")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--resume-from", type=Path, help="Directory with saved PyTorch trace and inputs")
+    parser.add_argument("--resume-after", type=int, choices=range(1, 12), help="Completed PyTorch steps")
     group.add_argument("--blocks-from", type=Path, help="Compare final-step blocks from a saved trace directory")
     group.add_argument("--inputs", type=Path, help="Use an existing sparse flow input file")
     group.add_argument("--seed", type=int, default=42)
@@ -344,7 +373,17 @@ def main():
         parser.error("--zero-conditioning cannot override --inputs")
     if args.blocks_from and (args.trace or args.zero_conditioning or args.decoder or args.baseline_cli):
         parser.error("--blocks-from uses a saved trajectory and cannot sample or decode")
-    operation = compare_blocks if args.blocks_from else run
+    if args.fp32_reference and (args.blocks_from or args.resume_from):
+        parser.error("--fp32-reference cannot be combined with --blocks-from or --resume-from")
+    if bool(args.resume_from) != (args.resume_after is not None):
+        parser.error("--resume-from and --resume-after must be used together")
+    if args.resume_from and (args.trace or args.zero_conditioning or args.baseline_cli):
+        parser.error("restart requires the original conditioning and a single untraced MLX run")
+    operation = run
+    if args.blocks_from:
+        operation = compare_blocks
+    elif args.resume_from:
+        operation = resume
     if args.output:
         args.output.mkdir(parents=True)
         operation(args, args.output)

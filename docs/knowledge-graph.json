@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 manual validation covers direct and staged coordinate exports with original DINOv3 features, BF16 sampling and sparse decoding. Broader image validation and mesh generation remain open.",
+   "M1 manual validation covers direct and staged coordinate exports with original DINOv3 features, BF16 sampling and sparse decoding. Saved PyTorch states support MLX restart diagnostics. The PyTorch MPS reference promotes tanh-GELU to FP32 and supports --fp32-reference, confirming Swift MLX SparseStructureFlowModel parity and closing the robot seed 43 investigation. Broader image validation and mesh generation remain open.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]

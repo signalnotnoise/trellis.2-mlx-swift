@@ -65,6 +65,11 @@ The expanded GELU activation has 4096 × 8192 elements. Its FP32
 representation is 128 MiB before rounding back to BF16. Actual peak
 memory depends on kernel fusion and allocation reuse.
 
+A diagnostic restart loads the flow checkpoint once per invocation and
+runs only the remaining updates. It retains no earlier states in Swift.
+The Python comparison reads a saved CPU trace and needs no new PyTorch
+inference for these runs.
+
 Block tracing is a separate manual diagnostic. The 33 exported hidden
 states occupy 792 MiB per file before modulation, velocity and metadata.
 Allow space for two traces and temporary serialization buffers. FP32

@@ -69,7 +69,7 @@ Every runtime file lives in `Sources/TRELLIS2Runtime/`:
 - Output value types (`Mesh`, `MeshWithVoxel`, PBR layout): `Mesh.swift`
 - Facade (bundle validation; generation is an M1+ stub):
   `TRELLIS2Runtime.swift`
-- CLI executable (bundle check, image-to-coordinate inference, sampling, tracing, decoding):
+- CLI executable (bundle check, image-to-coordinate inference, sampling, restart diagnostics, tracing, decoding):
   `Sources/TRELLIS2CLI/main.swift`
 - Alpha crop and DINOv3 features: `ConditioningImage.swift`, `DINOv3Conditioner.swift`
 - Sparse flow transformer and direct BF16 loading: `SparseStructureFlowModel.swift`

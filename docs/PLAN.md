@@ -178,3 +178,22 @@ microsoft/TRELLIS.2-4B pipeline.json)
   The robot's 64³ IoU against independent PyTorch sampling dropped from
   0.989010 on seed 42 to 0.687266 on seed 43. Investigate conditioned
   trajectory divergence before claiming numerical parity.
+- **D21 (2026-12-22) Diagnose conditioned trajectory drift with restarts.**
+  Continue the original schedule from a saved state without changing
+  model time or guidance. The robot seed 43 replay showed substantial
+  amplification of earlier state differences. Keep the normal MLX path
+  independent of PyTorch. The restart measurements are controls and do
+  not establish production parity.
+- **D22 (2026-12-22) Resolve robot seed 43 divergence and fix PyTorch MPS reference GELU.**
+  Tracing confirmed there is no bug in Swift MLX `SparseStructureFlowModel`
+  or `MLXFlowEulerSampler`. PyTorch MPS computed BF16
+  `F.gelu(..., approximate="tanh")` with ~30% element error relative to
+  exact FP32→BF16 (matching CPU/CUDA and Swift MLX's FP32-promoted
+  GELU). Promoting GELU to FP32 in `scripts/compare_sparse_flow.py` and
+  adding `--fp32-reference` confirmed Swift MLX BF16 is much closer to
+  the FP32 gold standard than PyTorch MPS BF16 (85.63% vs 64.41%
+  pre-fix / 73.37% post-fix at 64³, with 85.2% of the differing head
+  voxels at `z ≥ 40` present in FP32). The remaining gap vs FP32
+  matches pure FP32's own 378× sensitivity to a `5e-4` step-1
+  perturbation. M1 sparse-flow numerical parity is settled; next
+  milestone is M2 (Shape SLat).
