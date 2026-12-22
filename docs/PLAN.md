@@ -114,7 +114,7 @@ microsoft/TRELLIS.2-4B pipeline.json)
 - **D9 (2026-12-22) Reuse the sparse decoder.** The root package now
   depends directly on FLiToRuntime 0.1.x for the shared TRELLIS decoder.
   M1 starts with standalone decoder conversion, strict loading and integer
-  occupancy extraction. Real-weight parity and image conditioning remain pending. D7 still applies to unsupported payloads.
+  occupancy extraction. Real-weight parity remains pending. D7 still applies to unsupported payloads.
 - **D10 (2026-12-22) Mixed precision and sampling.** Header inspection
   showed that the sparse decoder retains FP32 normalization and boundary
   projections. Preserve those values and accept the previous uniform
@@ -124,3 +124,9 @@ microsoft/TRELLIS.2-4B pipeline.json)
   linear weights match MLX layout. Translate module names during strict
   loading to avoid a second 2.58 GB file. The standalone sampler accepts
   precomputed DINOv3 tokens and explicit noise. It does not load DINOv3.
+- **D12 (2026-12-22) Standalone image conditioning.** Combine local
+  DINOv3 ViT-L/16, BF16 flow and sparse decoding in SparseStructureStage.
+  Reuse FLiTo patch embedding, MLP, LayerScale and final image resize.
+  Require a caller-supplied background remover for opaque images.
+  The DINOv3 file remains outside the eight-checkpoint bundle. Synthetic
+  integration passes. Production compatibility and parity are pending.

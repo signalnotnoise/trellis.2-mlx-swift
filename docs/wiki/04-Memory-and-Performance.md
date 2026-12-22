@@ -15,6 +15,13 @@ quantization is a first-class milestone (M4) rather than an
 afterthought — Alex's stated goal for this port is quantized weights
 that are not as big and run well on MLX.
 
+## Image-to-coordinate path
+
+The image path holds a bounded RGBA raster and uses float32 for DINOv3.
+Each stage owns a local model. Evaluating features and sampled latents
+before loading the next stage lets MLX release the previous model.
+The combined path keeps both intermediates in MLX arrays.
+
 ## Standalone decoder
 
 Each decode loads the mixed-precision decoder once for that call. The shared FLiTo

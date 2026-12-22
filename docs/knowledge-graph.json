@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 in progress. Sparse BF16 flow, MLX sampling and decoder have synthetic coverage. Image conditioning and generation remain unavailable.",
+   "M1 standalone image-to-coordinate pipeline tested with reduced checkpoints. Production parity and mesh generation remain pending.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]
@@ -44,7 +44,8 @@
     "runtime-facade",
     "swift-tests",
     "sparse-structure-stage",
-    "sparse-structure-flow"
+    "sparse-structure-flow",
+    "image-conditioning"
    ]
   },
   {
@@ -200,7 +201,9 @@
     "Tests/TRELLIS2RuntimeTests/SparseStructureStageTests.swift",
     "Tests/TRELLIS2RuntimeTests/MLXFlowEulerSamplerTests.swift",
     "Tests/TRELLIS2RuntimeTests/SparseStructureFlowModelTests.swift",
-    "Tests/TRELLIS2RuntimeTests/Fixtures/sparse-flow-shapes.json"
+    "Tests/TRELLIS2RuntimeTests/Fixtures/sparse-flow-shapes.json",
+    "Tests/TRELLIS2RuntimeTests/ConditioningImageTests.swift",
+    "Tests/TRELLIS2RuntimeTests/DINOv3ConditionerTests.swift"
    ],
    "entryPoints": [
     "Tests/TRELLIS2RuntimeTests/TRELLIS2ConfigurationTests.swift"
@@ -212,7 +215,8 @@
     "pipeline-manifest",
     "runtime-facade",
     "sparse-structure-stage",
-    "sparse-structure-flow"
+    "sparse-structure-flow",
+    "image-conditioning"
    ],
    "usedBy": [
     "ci",
@@ -313,7 +317,8 @@
    "dependsOn": [
     "runtime-configuration",
     "sparse-tensor",
-    "sparse-structure-flow"
+    "sparse-structure-flow",
+    "image-conditioning"
    ],
    "usedBy": [
     "swift-tests"
@@ -331,6 +336,25 @@
    "dependsOn": [
     "runtime-configuration",
     "flow-euler-sampler"
+   ],
+   "usedBy": [
+    "sparse-structure-stage",
+    "swift-tests"
+   ]
+  },
+  {
+   "id": "image-conditioning",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/ConditioningImage.swift",
+    "Sources/TRELLIS2Runtime/DINOv3Conditioner.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/ConditioningImage.swift",
+    "Sources/TRELLIS2Runtime/DINOv3Conditioner.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration"
    ],
    "usedBy": [
     "sparse-structure-stage",

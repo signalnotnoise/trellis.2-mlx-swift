@@ -51,6 +51,27 @@ and out_layer.2 to out_norm and out_conv. It rejects key collisions and
 nonfinite results before replacing the destination. Other payloads
 raise NotImplementedError.
 
+## Image to coordinates
+
+For an upright transparent CGImage, provide three local safetensors files.
+
+```swift
+let voxels = try SparseStructureStage.coordinates(
+    image: image, conditioner: dinoURL, flow: flowURL, decoder: convertedDecoderURL)
+```
+
+Use a separately licensed [DINOv3 ViT-L/16 checkpoint](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m)
+with the [Transformers 4.57.1 module layout](https://github.com/huggingface/transformers/blob/v4.57.1/src/transformers/models/dinov3_vit/modeling_dinov3_vit.py),
+the original sparse flow and the converted sparse decoder. The conditioner
+expects one unprefixed file. Gated production weights have not been tested.
+No credentials, weights or model downloads are included.
+
+For opaque images supply `removeBackground`, a synchronous throwing
+closure returning a transparent cutout of the same dimensions. Otherwise
+the call throws `.notYetImplemented(stage: .rembg)`. The configuration
+seed initializes an explicit MLX random key. Use the standalone sampler
+below to provide exact noise for cross-framework comparisons.
+
 ## Standalone sparse flow
 
 Supply the original local `ss_flow_img_dit_1_3B_64_bf16.safetensors`.

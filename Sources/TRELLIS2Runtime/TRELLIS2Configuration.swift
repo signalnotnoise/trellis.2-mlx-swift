@@ -321,6 +321,8 @@ public enum TRELLIS2Error: Error, Equatable, Sendable {
     case missingCheckpoint(stem: String)
     /// A checkpoint could not be read or did not match the model.
     case incompatibleWeights(reason: String)
+    /// Image or foreground preparation failed.
+    case invalidImage(reason: String)
     /// A configuration value is outside its valid range.
     case invalidConfiguration(reason: String)
 }
@@ -340,6 +342,8 @@ extension TRELLIS2Error: CustomStringConvertible {
             return "TRELLIS2 bundle is missing required checkpoint '\(stem)'"
         case .incompatibleWeights(let reason):
             return "Incompatible TRELLIS2 checkpoint: \(reason)"
+        case .invalidImage(let reason):
+            return "Invalid TRELLIS2 image: \(reason)"
         case .invalidConfiguration(let reason):
             return "Invalid TRELLIS2 configuration: \(reason)"
         }

@@ -49,6 +49,11 @@ no weights, no live model:
 
 - `MLXFlowEulerSamplerTests` — two-batch NumPy reference, interval and
   time scaling, negative-only guidance, bad shape and nonfinite output.
+- `ConditioningImageTests` — alpha threshold, bounded callback input,
+  normalization and a transparent image through three reduced checkpoints.
+  A constant decoder bias checks grid extraction, not learned geometry.
+- `DINOv3ConditionerTests` — independent synthetic key layout, invalid
+  tensors, class/register order, patch rotation and final normalization.
 - `SparseStructureFlowModelTests` — expand the global and first-block
   shapes from the [original header](https://huggingface.co/microsoft/TRELLIS.2-4B/blob/main/ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors)
   across 30 blocks. Verify 640 parameter paths, XYZ rotations, rejection

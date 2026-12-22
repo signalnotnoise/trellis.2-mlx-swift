@@ -46,6 +46,10 @@ Every converted checkpoint loads with verification
 weights with a weaker verify set. A load that silently drops or invents
 keys is a bug, not a convenience.
 
+The DINOv3 loader checks every floating tensor including the mask token
+and learned final norm. It transposes patch kernels and promotes weights
+to float32 before the strict update. The encoder stays local to its call.
+
 Sparse flow maps upstream names to MLXNN paths, requires BF16 tensors
 and verifies all shapes before update. No production model is shared
 between sampling calls. The standalone decoder verifies key, shape and per-key dtype before the

@@ -1,11 +1,66 @@
+import CoreGraphics
 import FLiToRuntime
 import Foundation
 import MLX
 import MLXNN
 
-/// Standalone sparse-structure decoding for a single sampled flow latent.
-/// Each call owns its MLX module and releases it after extracting coordinates.
+/// Standalone image conditioning, sparse flow sampling and occupancy decoding.
+/// Each call owns its MLX modules and evaluates results between stages.
 public enum SparseStructureStage {
+    /// Produces integer voxel coordinates for one upright image. Reads local
+    /// Transformers DINOv3 ViT-L/16, original BF16 flow and converted decoder
+    /// safetensors in sequence. The configuration supplies seed, sampler and grid.
+    /// For opaque input, provide a same-size transparent cutout callback. It
+    /// receives an sRGB image capped at 1024 pixels on its longest side.
+    /// Throws TRELLIS2Error for invalid images, missing removal, configuration
+    /// or weights, and CancellationError on cancellation between stages.
+    public static func coordinates(
+        image: CGImage, conditioner: URL, flow: URL, decoder: URL,
+        configuration: TRELLIS2Configuration = .upstreamDefault,
+        removeBackground: ((CGImage) throws -> CGImage)? = nil
+    ) throws -> SparseTensor {
+        try coordinates(image: image, conditioner: conditioner, flow: flow, decoder: decoder,
+                        configuration: configuration, removeBackground: removeBackground,
+                        visionDimensions: .init(), flowDimensions: .init(), decoderConfig: .init())
+    }
+
+    static func coordinates(
+        image: CGImage, conditioner: URL, flow: URL, decoder: URL,
+        configuration: TRELLIS2Configuration, removeBackground: ((CGImage) throws -> CGImage)?,
+        visionDimensions: DINOv3Conditioner.Dimensions,
+        flowDimensions: SparseStructureFlowModel.Dimensions,
+        decoderConfig: SparseStructureDecoderConfiguration
+    ) throws -> SparseTensor {
+        try configuration.validate()
+        try Task.checkCancellation()
+        let pixels = try ConditioningImage.prepare(image, removeBackground: removeBackground)
+        // Evaluate each stage before releasing its model. Keep intermediates
+        // on device until the final occupancy readback.
+        let tokens: MLXArray = try {
+            try Task.checkCancellation()
+            let model = DINOv3Conditioner(visionDimensions)
+            try model.load(from: conditioner)
+            let features = model.features(pixels)
+            eval(features)
+            guard MLX.all(isFinite(features)).item(Bool.self) else {
+                throw TRELLIS2Error.invalidImage(reason: "nonfinite image features")
+            }
+            return features
+        }()
+        let latent: MLXArray = try {
+            try Task.checkCancellation()
+            let model = SparseStructureFlowModel(flowDimensions)
+            try model.load(from: flow)
+            let r = flowDimensions.resolution
+            let noise = MLXRandom.normal([1, r, r, r, 8], key: MLXRandom.key(configuration.seed))
+            return try model.sample(noise: noise, context: tokens, parameters: configuration.sparseStructureSampler)
+        }()
+        try Task.checkCancellation()
+        let model = try load(checkpoint: decoder, config: decoderConfig)
+        return try coordinates(logits: forward(model, input: latent),
+                               resolution: configuration.pipelineType.sparseStructureResolution)
+    }
+
     /// Samples one latent from caller-supplied image tokens and initial noise.
     ///
     /// Pass contiguous [tokenCount,1024] DINOv3 features and [16,16,16,8]

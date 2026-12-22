@@ -31,6 +31,9 @@ flowchart TD
   run["run-tests-script"]
   docs["docs"]
   stage["sparse-structure-stage"] --> config
+  stage --> vision["image-conditioning"]
+  vision --> config
+  stests --> vision
   stage --> sparse
   stage --> flow["sparse-structure-flow"]
   flow --> sampler
@@ -68,6 +71,7 @@ flowchart TD
 | --- | --- |
 | Package manifest, platforms, mlx-swift pin | `Package.swift` (node `manifest`) |
 | Sampler presets, normalization vectors, typed errors | `Sources/TRELLIS2Runtime/TRELLIS2Configuration.swift` (node `runtime-configuration`) |
+| Alpha preparation and DINOv3 | `ConditioningImage.swift` and `DINOv3Conditioner.swift` (node `image-conditioning`) |
 | BF16 flow and 3D rotary attention | `Sources/TRELLIS2Runtime/SparseStructureFlowModel.swift` (node `sparse-structure-flow`) |
 | Mixed-precision FLiTo decoder, strict loading and occupancy | `Sources/TRELLIS2Runtime/SparseStructureStage.swift` (node `sparse-structure-stage`) |
 | Sparse coordinates / canonicalization | `Sources/TRELLIS2Runtime/SparseTensor.swift` (node `sparse-tensor`) |

@@ -12,7 +12,14 @@ The [BF16 sparse flow transformer](docs/wiki/02-Weights-and-Bundle.md#standalone
 runs through the MLX Flow-Euler loop with caller-supplied noise and image
 tokens. Tests cover a reduced synthetic model and the production tensor layout. The sparse
 decoder preserves the [original mixed precision](docs/wiki/02-Weights-and-Bundle.md).
-Real checkpoint parity remains unverified. The image conditioner is pending. **Image-to-mesh generation is unavailable.** Both runtime
+
+The [image-to-coordinate API](docs/wiki/02-Weights-and-Bundle.md#image-to-coordinates)
+combines DINOv3, sparse flow and decoding. It requires separately supplied
+local weights and a foreground cutout callback for opaque images. Only
+reduced synthetic models have been tested. Real checkpoint compatibility
+and numerical parity remain unverified.
+
+**Image-to-mesh generation is unavailable.** Both runtime
 generation methods throw `.notYetImplemented(stage: .sparseStructure)`.
 See the [milestones](docs/PLAN.md).
 

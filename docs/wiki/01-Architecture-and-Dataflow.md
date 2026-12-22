@@ -40,6 +40,22 @@ Sparse 3D VAE downsamples 16×. Pipeline types: `512`, `1024`,
 `1024_cascade` (default), `1536_cascade`; the sparse-structure grid
 resolution per type is 32 / 64 / 32 / 32 (upstream `run()`).
 
+## Image conditioning
+
+`ConditioningImage` caps the longest edge at 1024 pixels. Transparent
+input bypasses background removal. An opaque input requires a callback
+that returns a same-size transparent foreground. The raster uses sRGB,
+alpha above 204/255 for the square crop, and premultiplied RGB over black.
+Core Graphics high-quality resizing through FLiTo produces 512² pixels.
+This differs from [upstream Pillow Lanczos](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/pipelines/trellis2_image_to_3d.py)
+and pixel parity has not been established.
+
+After ImageNet normalization, DINOv3 embeds 32 × 32 patches with a
+class token and four register tokens. The 24 attention blocks rotate
+only patch positions. The [TRELLIS extractor](https://github.com/microsoft/TRELLIS.2/blob/main/trellis2/modules/image_feature_extractor.py)
+uses non-affine final LayerNorm on all 1,029 tokens. These 1024-wide
+features go directly into the existing sparse flow sampler.
+
 ## Samplers
 
 All three stages use `FlowEulerGuidanceIntervalSampler`
