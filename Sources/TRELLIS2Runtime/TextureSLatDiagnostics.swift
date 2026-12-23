@@ -214,8 +214,9 @@ package enum TextureSLatDiagnostics {
             return SparseCoordinate(batch: batch, x: x, y: y, z: z)
         }
         let rawFaces = facesArray.asArray(Int32.self)
-        let faces = (0..<faceCount).map { i in
-            [rawFaces[3 * i], rawFaces[3 * i + 1], rawFaces[3 * i + 2]]
+        let faces: [[Int32]] = (0..<faceCount).map { (i: Int) -> [Int32] in
+            let base: Int = 3 * i
+            return [rawFaces[base], rawFaces[base + 1], rawFaces[base + 2]]
         }
         let mesh = MeshWithVoxel(
             vertices: rows(from: verticesArray, count: vertexCount, channels: 3),
