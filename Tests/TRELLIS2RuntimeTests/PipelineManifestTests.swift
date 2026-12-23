@@ -160,11 +160,22 @@ final class PipelineManifestTests: XCTestCase {
         let models = BundleManifest.requiredModels
         var escaped = models
         escaped[0].file = "../outside.safetensors"
+        var quantizedV1Models = models
+        quantizedV1Models[0].quantization = .q4
         for manifest in [
             BundleManifest(formatVersion: 1, package: "TRELLIS2", models: models + [models[0]]),
-            BundleManifest(formatVersion: 2, package: "TRELLIS2", models: models),
+            BundleManifest(formatVersion: 0, package: "TRELLIS2", models: models),
+            BundleManifest(formatVersion: 3, package: "TRELLIS2", models: models),
             BundleManifest(formatVersion: 1, package: "other", models: models),
             BundleManifest(formatVersion: 1, package: "TRELLIS2", models: escaped),
+            BundleManifest(formatVersion: 1, package: "TRELLIS2", models: models, quantization: .q4),
+            BundleManifest(formatVersion: 1, package: "TRELLIS2", models: quantizedV1Models),
+            BundleManifest(formatVersion: 2, package: "TRELLIS2", models: models,
+                           quantization: QuantizationSpec(bits: 3, groupSize: 64, mode: "affine")),
+            BundleManifest(formatVersion: 2, package: "TRELLIS2", models: models,
+                           quantization: QuantizationSpec(bits: 4, groupSize: 16, mode: "affine")),
+            BundleManifest(formatVersion: 2, package: "TRELLIS2", models: models,
+                           quantization: QuantizationSpec(bits: 4, groupSize: 64, mode: "mxfp4")),
         ] {
             try JSONEncoder().encode(manifest).write(to: root.appendingPathComponent("manifest.json"))
             XCTAssertFalse(BundleManifest.check(bundleURL: root).isValid)
@@ -174,6 +185,57 @@ final class PipelineManifestTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testBundleV2QuantizedManifestAndCheckpoints() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("trellis2-v2-bundle-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(
+            at: root.appendingPathComponent("weights"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let flowKeys: Set<String> = [
+            "sparse_structure_flow_model",
+            "shape_slat_flow_model_512",
+            "shape_slat_flow_model_1024",
+            "tex_slat_flow_model_512",
+            "tex_slat_flow_model_1024",
+        ]
+        let models = BundleManifest.requiredModels.map { entry -> BundleModelEntry in
+            var copy = entry
+            if flowKeys.contains(entry.key) {
+                copy.quantization = .q4
+            }
+            return copy
+        }
+        let manifest = BundleManifest(
+            formatVersion: 2,
+            package: "TRELLIS2",
+            models: models,
+            quantization: .q4
+        )
+        try JSONEncoder().encode(manifest).write(to: root.appendingPathComponent("manifest.json"))
+        for model in models {
+            try Data().write(to: root.appendingPathComponent(model.file))
+        }
+
+        let loaded = try BundleManifest.load(from: root)
+        XCTAssertEqual(loaded.formatVersion, 2)
+        XCTAssertEqual(loaded.quantization, .q4)
+        XCTAssertEqual(loaded.models.compactMap(\.quantization).count, 5)
+
+        let check = BundleManifest.check(bundleURL: root)
+        XCTAssertTrue(check.isValid, "problems: \(check.problems)")
+        XCTAssertEqual(check.presentStems.count, 8)
+
+        let dino = root.appendingPathComponent("dino.safetensors")
+        try Data().write(to: dino)
+        let runtime = try TRELLIS2Runtime(bundleURL: root, conditionerURL: dino)
+        XCTAssertEqual(runtime.manifest.formatVersion, 2)
+        let shapeCheckpoints = try ShapePipelineCheckpoints(bundleURL: root, conditioner: dino)
+        XCTAssertEqual(shapeCheckpoints.conditioner, dino)
+        let fullCheckpoints = try PipelineCheckpoints(bundleURL: root, conditioner: dino)
+        XCTAssertEqual(fullCheckpoints.conditioner, dino)
     }
 
     func testRuntimeInitThrowsOnIncompleteBundle() throws {

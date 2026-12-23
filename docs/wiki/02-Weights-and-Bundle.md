@@ -26,22 +26,46 @@ This table is the single mapping implemented by
 `BundleManifest.requiredModels` in Swift. The Python tests assert the
 two agree with upstream `pipeline.json`.
 
-## Bundle layout (compatibility contract, formatVersion 1)
+## Bundle layout (compatibility contract, formatVersion 1 and 2)
 
 ```
 bundle/
-  manifest.json        # {formatVersion, package, models[{key, file, sourceRepository, sourceStem}]}
+  manifest.json        # {formatVersion, package, models[{key, file, sourceRepository, sourceStem, quantization?}], quantization?}
   normalization.json   # {shape_slat: {mean, std}, tex_slat: {mean, std}}
   pipeline.json        # verbatim upstream copy
   weights/<stem>.safetensors
 ```
 
 `TRELLIS2CLI --check-bundle <dir>` and `BundleManifest.check` validate
-the TRELLIS2 v1 identity, unique keys, canonical checkpoint metadata
+the TRELLIS2 v1 or v2 identity, unique keys, canonical checkpoint metadata
 and eight regular files within the bundle. Missing entries are reported in
 upstream order. M0 checks neither the tensor contents nor the two JSON
 sidecars. Separately, PipelineManifest.decode checks sampler settings
 and 32 finite means and positive scales per normalization block. Weights are never committed to this repo.
+
+**Format version 2 (M4)** adds optional quantization metadata and nothing
+else. The manifest may carry a bundle-wide `quantization`
+(`{bits, groupSize, mode}`) and each model entry may carry its own. Version 1
+manifests that contain any quantization field are rejected, and version 2
+specs are validated (affine mode only, `bits` 4 or 8, `groupSize` 32, 64, or
+128). Model identity (key, file, source repository, source stem) is unchanged
+between versions, so v1 bundles keep working untouched.
+
+Quantization applies **only to the five BF16 flow checkpoints**, and within
+each of those only to the seven linear projections inside each transformer
+block (`self_attn.to_qkv/to_out`, `cross_attn.to_q/to_kv/to_out`,
+`mlp.mlp.0/2`). Everything else — norms, biases, `t_embedder`,
+`adaLN_modulation`, input/output layers, all three decoders, and the external
+DINOv3 conditioner — stays full precision. The three FP16 decoders are **not**
+quantized; that is planned M4.2 work, and the converter raises
+`NotImplementedError` if asked. Each quantized checkpoint is also
+self-describing: its safetensors header carries `quantization_mode`,
+`quantization_bits`, `quantization_group_size`, and `quantization_scope`
+(`transformer_blocks`), and the Swift loader refuses partial or unsupported
+metadata, stray `.scales`/`.biases` tensors, and FP32 diagnostic promotion of
+quantized files. Packed weights are `uint32`; scales and biases stay BF16.
+A 30-block quantized flow checkpoint therefore holds 1060 tensors
+(640 baseline + 30 × 7 × scales/biases).
 
 ## Conversion status
 
@@ -50,6 +74,15 @@ or FP32, moves Conv3d kernels from OIDHW to ODHWI and maps out_layer.0
 and out_layer.2 to out_norm and out_conv. It rejects key collisions and
 nonfinite results before replacing the destination. Other payloads
 raise NotImplementedError.
+
+For M4 the converter also validates the five flow checkpoints (strict BF16
+name/shape layout) and the shape/texture decoders (FP16 pass-through), and can
+quantize flows with `--quantize {4,8} --group-size {32,64,128}` for a whole
+bundle or `--quantize-flow SRC DST --key <flow key>` for one file. The
+quantizer is pure NumPy (no MLX or PyTorch at conversion time) and writes the
+MLX `QuantizedLinear` packed layout; the Python tests verify it against
+MLX's own `quantized_matmul` when MLX is installed. Writing a quantized
+bundle sets `formatVersion: 2` and records the spec per flow entry.
 
 Both `shape_dec_next_dc_f16c32_fp16.safetensors` (292 FP16 tensors) and
 `tex_dec_next_dc_f16c32_fp16.safetensors` (284 FP16 tensors) already ship
@@ -215,4 +248,5 @@ types and shapes. FP32 promotion happens in memory for diagnostics only.
 
 TRELLIS.2 weights are MIT (Microsoft). DINOv3 and RMBG-2.0 are **not**
 part of the 8-checkpoint bundle and keep their own licenses — see
-`NOTICE`. Quantized bundles are M4 work.
+`NOTICE`. Quantized bundles (formatVersion 2, flows only) landed in M4; they
+carry the same MIT terms as the BF16 originals they derive from.

@@ -35,6 +35,7 @@ public enum SparseStructureStage {
         try Task.checkCancellation()
         let tokens = try condition(image: image, checkpoint: conditioner, dimensions: visionDimensions,
                                    removeBackground: removeBackground).tokens
+        Memory.clearCache()
         let latent: MLXArray = try {
             try Task.checkCancellation()
             let model = SparseStructureFlowModel(flowDimensions)
@@ -42,6 +43,7 @@ public enum SparseStructureStage {
             let noise = initialNoise(seed: configuration.seed, resolution: flowDimensions.resolution)
             return try model.sample(noise: noise, context: tokens, parameters: configuration.sparseStructureSampler)
         }()
+        Memory.clearCache()
         try Task.checkCancellation()
         let model = try load(checkpoint: decoder, config: decoderConfig)
         return try coordinates(logits: forward(model, input: latent),

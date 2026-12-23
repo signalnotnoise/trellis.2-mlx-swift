@@ -187,7 +187,185 @@ class DecoderConversionTests(unittest.TestCase):
                     cw.convert_checkpoint_file(source, output, key="sparse_structure_decoder")
                 self.assertEqual(output.read_bytes(), b"original")
             with self.assertRaises(NotImplementedError):
-                cw.convert_checkpoint_file(source, output, key="sparse_structure_flow_model")
+                cw.convert_checkpoint_file(source, output, key="unknown_model")
+            with self.assertRaises(ValueError):
+                cw.convert_checkpoint_file(
+                    source, output, key="sparse_structure_decoder",
+                    quantization={"bits": 4, "groupSize": 64, "mode": "affine"},
+                )
+            self.assertEqual(output.read_bytes(), b"original")
+
+
+class QuantizationAndFlowTests(unittest.TestCase):
+    def _bf16_u16(self, arr: np.ndarray) -> np.ndarray:
+        return cw._f32_to_bf16_u16(np.asarray(arr, dtype=np.float32))
+
+    def test_quantize_bf16_matrix_shapes_and_edge_cases(self):
+        rng = np.random.RandomState(7)
+        mat = self._bf16_u16(rng.randn(16, 128) * 0.5)
+        mat[0, :64] = 0
+        mat[1, :64] = self._bf16_u16(np.full(64, 0.25, dtype=np.float32))
+        for bits in (4, 8):
+            for group_size in (32, 64, 128):
+                packed, scales, biases = cw.quantize_bf16_matrix(mat, group_size=group_size, bits=bits)
+                self.assertEqual(packed.dtype, np.uint32)
+                self.assertEqual(packed.shape, (16, 128 * bits // 32))
+                self.assertEqual(scales.dtype, np.uint16)
+                self.assertEqual(scales.shape, (16, 128 // group_size))
+                self.assertEqual(biases.dtype, np.uint16)
+                self.assertEqual(biases.shape, (16, 128 // group_size))
+
+        # Rejection checks
+        for bad_mat, kwargs in (
+            (np.zeros((4, 16), dtype=np.uint16), {"group_size": 64, "bits": 4}),
+            (np.zeros((4, 64), dtype=np.float32), {"group_size": 64, "bits": 4}),
+            (self._bf16_u16(np.full((4, 64), np.nan)), {"group_size": 64, "bits": 4}),
+            (np.zeros((4, 64), dtype=np.uint16), {"group_size": 64, "bits": 3}),
+            (np.zeros((4, 64), dtype=np.uint16), {"group_size": 16, "bits": 4}),
+        ):
+            with self.assertRaises(ValueError):
+                cw.quantize_bf16_matrix(bad_mat, **kwargs)
+
+    def test_raw_safetensors_roundtrip_bf16_and_u32(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "raw.safetensors"
+            u16 = self._bf16_u16(np.array([[1.0, -2.0], [0.5, 0.25]], dtype=np.float32))
+            u32 = np.array([[0x01020304, 0xAABBCCDD]], dtype="<u4")
+            tensors = {
+                "a.bf16": ("BF16", [2, 2], u16.astype("<u2").tobytes()),
+                "b.u32": ("U32", [1, 2], u32.tobytes()),
+            }
+            cw.write_safetensors_raw(tensors, path, metadata={"format": "mlx"})
+            loaded, meta = cw.read_safetensors_raw(path)
+            self.assertEqual(meta, {"format": "mlx"})
+            self.assertEqual(loaded, tensors)
+
+    def test_flow_conversion_and_quantization_preserves_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "flow.safetensors"
+            dst = Path(tmp) / "out.safetensors"
+            rng = np.random.RandomState(42)
+            raw_tensors = {
+                "input_layer.weight": ("BF16", [64, 8], self._bf16_u16(rng.randn(64, 8)).tobytes()),
+                "blocks.0.self_attn.to_qkv.weight": ("BF16", [192, 64], self._bf16_u16(rng.randn(192, 64)).tobytes()),
+                "blocks.0.self_attn.to_qkv.bias": ("BF16", [192], self._bf16_u16(rng.randn(192)).tobytes()),
+                "blocks.0.norm2.weight": ("BF16", [64], self._bf16_u16(np.ones(64)).tobytes()),
+            }
+            cw.write_safetensors_raw(raw_tensors, src)
+
+            # Unquantized pass-through
+            cw.convert_checkpoint_file(src, dst, key="sparse_structure_flow_model")
+            loaded, meta = cw.read_safetensors_raw(dst)
+            self.assertEqual(meta, {"format": "mlx"})
+            self.assertEqual(set(loaded.keys()), set(raw_tensors.keys()))
+
+            # Q4 & Q8 quantization
+            for bits in (4, 8):
+                spec = {"bits": bits, "groupSize": 64, "mode": "affine"}
+                cw.convert_checkpoint_file(src, dst, key="sparse_structure_flow_model", quantization=spec)
+                qloaded, qmeta = cw.read_safetensors_raw(dst)
+                self.assertEqual(qmeta, {
+                    "format": "mlx",
+                    "quantization_mode": "affine",
+                    "quantization_bits": str(bits),
+                    "quantization_group_size": "64",
+                    "quantization_scope": "transformer_blocks",
+                })
+                self.assertEqual(qloaded["blocks.0.self_attn.to_qkv.weight"][0], "U32")
+                self.assertEqual(qloaded["blocks.0.self_attn.to_qkv.scales"][0], "BF16")
+                self.assertEqual(qloaded["blocks.0.self_attn.to_qkv.biases"][0], "BF16")
+                self.assertEqual(qloaded["input_layer.weight"][0], "BF16")
+                self.assertEqual(qloaded["blocks.0.self_attn.to_qkv.bias"][0], "BF16")
+
+            # Failure preserves existing destination
+            dst.write_bytes(b"sentinel")
+            bad = dict(raw_tensors)
+            bad["unexpected.weight"] = ("BF16", [2], self._bf16_u16(np.zeros(2)).tobytes())
+            cw.write_safetensors_raw(bad, src)
+            with self.assertRaises(ValueError):
+                cw.convert_checkpoint_file(src, dst, key="sparse_structure_flow_model")
+            self.assertEqual(dst.read_bytes(), b"sentinel")
+
+            bad_dtype = dict(raw_tensors)
+            bad_dtype["input_layer.weight"] = ("F32", [64, 8], np.zeros((64, 8), dtype="<f4").tobytes())
+            cw.write_safetensors_raw(bad_dtype, src)
+            with self.assertRaises(ValueError):
+                cw.convert_checkpoint_file(src, dst, key="sparse_structure_flow_model")
+            self.assertEqual(dst.read_bytes(), b"sentinel")
+
+    def test_sparse_unet_decoder_passthrough_and_quantization_stub(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "shape_dec.safetensors"
+            dst = Path(tmp) / "out.safetensors"
+            raw_tensors = {
+                "from_latent.weight": ("F16", [8, 4], np.zeros((8, 4), dtype="<f2").tobytes()),
+                "output_layer.bias": ("F16", [7], np.ones(7, dtype="<f2").tobytes()),
+            }
+            cw.write_safetensors_raw(raw_tensors, src)
+            cw.convert_checkpoint_file(src, dst, key="shape_slat_decoder")
+            loaded, meta = cw.read_safetensors_raw(dst)
+            self.assertEqual(meta, {"format": "mlx"})
+            self.assertEqual(loaded, raw_tensors)
+            with self.assertRaises(NotImplementedError):
+                cw.convert_checkpoint_file(
+                    src, dst, key="tex_slat_decoder",
+                    quantization={"bits": 4, "groupSize": 64, "mode": "affine"},
+                )
+
+    def test_manifest_v1_vs_v2_and_cli_quantize_flow(self):
+        pipeline = load_fixture_pipeline()
+        v1 = cw.build_manifest(pipeline)
+        self.assertEqual(v1["formatVersion"], 1)
+        self.assertNotIn("quantization", v1)
+        self.assertTrue(all("quantization" not in m for m in v1["models"]))
+
+        spec = {"bits": 4, "groupSize": 64, "mode": "affine"}
+        v2 = cw.build_manifest(pipeline, quantization=spec)
+        self.assertEqual(v2["formatVersion"], 2)
+        self.assertEqual(v2["quantization"], spec)
+        quantized_keys = [m["key"] for m in v2["models"] if "quantization" in m]
+        self.assertEqual(quantized_keys, list(cw.FLOW_CHECKPOINT_KEYS))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "flow.safetensors"
+            dst = Path(tmp) / "flow-q8.safetensors"
+            cw.write_safetensors_raw({
+                "blocks.0.mlp.mlp.0.weight": ("BF16", [16, 64], self._bf16_u16(np.ones((16, 64))).tobytes()),
+            }, src)
+            rc = cw.main([
+                "--quantize-flow", str(src), str(dst),
+                "--key", "shape_slat_flow_model_512",
+                "--quantize", "8", "--group-size", "64",
+            ])
+            self.assertEqual(rc, 0)
+            loaded, meta = cw.read_safetensors_raw(dst)
+            self.assertEqual(meta["quantization_bits"], "8")
+            self.assertEqual(loaded["blocks.0.mlp.mlp.0.weight"][0], "U32")
+
+    def test_numpy_quantization_matches_mlx_quantized_matmul(self):
+        try:
+            import mlx.core as mx
+        except ImportError:
+            self.skipTest("mlx not installed (expected on Ubuntu CI)")
+
+        rng = np.random.RandomState(123)
+        w_f32 = (rng.randn(64, 128) * 0.25).astype(np.float32)
+        w_u16 = self._bf16_u16(w_f32)
+        w_mx = mx.array(cw._bf16_u16_to_f32(w_u16)).astype(mx.bfloat16)
+        x_mx = mx.array(rng.randn(4, 128).astype(np.float32)).astype(mx.bfloat16)
+        y_ref = np.array((x_mx @ w_mx.T).astype(mx.float32))
+        ref_rms = float(np.sqrt(np.mean(y_ref ** 2)))
+
+        for bits, max_rel in ((8, 0.05), (4, 0.15)):
+            packed, s_u16, b_u16 = cw.quantize_bf16_matrix(w_u16, group_size=64, bits=bits)
+            s_mx = mx.array(cw._bf16_u16_to_f32(s_u16)).astype(mx.bfloat16)
+            b_mx = mx.array(cw._bf16_u16_to_f32(b_u16)).astype(mx.bfloat16)
+            y_q = np.array(mx.quantized_matmul(
+                x_mx, mx.array(packed), scales=s_mx, biases=b_mx,
+                transpose=True, group_size=64, bits=bits, mode="affine",
+            ).astype(mx.float32))
+            rel_rmse = float(np.sqrt(np.mean((y_ref - y_q) ** 2))) / ref_rms
+            self.assertLess(rel_rmse, max_rel)
 
 
 class ConditionerMetricTests(unittest.TestCase):

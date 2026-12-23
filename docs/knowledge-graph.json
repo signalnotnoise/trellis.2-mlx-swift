@@ -10,7 +10,7 @@
    "visionOS 1"
   ],
   "notes": [
-   "M1 manual validation covers direct and staged coordinate exports with original DINOv3 features, BF16 sampling and sparse decoding. Saved PyTorch states support MLX restart diagnostics. The PyTorch MPS reference promotes tanh-GELU to FP32 and supports --fp32-reference, confirming Swift MLX SparseStructureFlowModel parity and closing the robot seed 43 investigation. M2 and M3 are complete on synthetic/reduced tests: GLBExporter provides pure-Swift glTF 2.0 export (vertex PBR and baked PNG atlas), TRELLIS2Runtime.generate and TRELLIS2Provider are wired to TextureSLatStage with external DINOv3 conditionerURL/auxiliaryURLs, and CLI adds --export-glb and --generate. M4 (quantization and full-weight shape/texture validation) remains open.",
+   "M1 manual validation covers direct and staged coordinate exports with original DINOv3 features, BF16 sampling and sparse decoding. Saved PyTorch states support MLX restart diagnostics. The PyTorch MPS reference promotes tanh-GELU to FP32 and supports --fp32-reference, confirming Swift MLX SparseStructureFlowModel parity and closing the robot seed 43 investigation. M2 and M3 are complete on synthetic/reduced tests: GLBExporter provides pure-Swift glTF 2.0 export (vertex PBR and baked PNG atlas), TRELLIS2Runtime.generate and TRELLIS2Provider are wired to TextureSLatStage with external DINOv3 conditionerURL/auxiliaryURLs, and CLI adds --export-glb and --generate. M4 flow quantization (affine Q4/Q8, bundle formatVersion 2, QuantizedCheckpoint) and stage-boundary Memory.clearCache are implemented on synthetic/reduced tests; decoder quantization (M4.2) and full-weight validation remain open.",
    "TRELLIS2Runtime links MLX, MLXNN and FLiToRuntime. MLX3DRuntime remains in the optional adapter.",
    "Update this graph in the same commit as any file or public API change (zero-drift rule, AGENTS.md)."
   ]
@@ -58,7 +58,8 @@
     "sparse-voxel-sampler",
     "texture-slat-stage",
     "texture-slat-diagnostics",
-    "glb-exporter"
+    "glb-exporter",
+    "quantized-checkpoint"
    ]
   },
   {
@@ -126,7 +127,8 @@
     "swift-tests",
     "weight-converter",
     "shape-slat-stage",
-    "texture-slat-stage"
+    "texture-slat-stage",
+    "quantized-checkpoint"
    ]
   },
   {
@@ -213,7 +215,8 @@
     "scripts/convert_weights.py"
    ],
    "dependsOn": [
-    "pipeline-manifest"
+    "pipeline-manifest",
+    "quantized-checkpoint"
    ],
    "usedBy": [
     "converter-tests",
@@ -268,7 +271,8 @@
     "Tests/TRELLIS2RuntimeTests/GLBExporterTests.swift",
     "Tests/TRELLIS2RuntimeTests/ConditioningImageTests.swift",
     "Tests/TRELLIS2RuntimeTests/DINOv3ConditionerTests.swift",
-    "Tests/TRELLIS2RuntimeTests/SparseStructureDiagnosticsTests.swift"
+    "Tests/TRELLIS2RuntimeTests/SparseStructureDiagnosticsTests.swift",
+    "Tests/TRELLIS2RuntimeTests/QuantizedFlowTests.swift"
    ],
    "entryPoints": [
     "Tests/TRELLIS2RuntimeTests/TRELLIS2ConfigurationTests.swift"
@@ -293,7 +297,8 @@
     "texture-slat-diagnostics",
     "glb-exporter",
     "image-conditioning",
-    "sparse-diagnostics"
+    "sparse-diagnostics",
+    "quantized-checkpoint"
    ],
    "usedBy": [
     "ci",
@@ -415,7 +420,8 @@
    ],
    "dependsOn": [
     "runtime-configuration",
-    "flow-euler-sampler"
+    "flow-euler-sampler",
+    "quantized-checkpoint"
    ],
    "usedBy": [
     "sparse-structure-stage",
@@ -534,7 +540,8 @@
     "runtime-configuration",
     "flow-euler-sampler",
     "sparse-tensor",
-    "sparse-structure-flow"
+    "sparse-structure-flow",
+    "quantized-checkpoint"
    ],
    "usedBy": [
     "shape-slat-stage",
@@ -761,6 +768,26 @@
     "texture-slat-diagnostics",
     "cli",
     "swift-tests"
+   ]
+  },
+  {
+   "id": "quantized-checkpoint",
+   "kind": "module",
+   "modules": [
+    "Sources/TRELLIS2Runtime/QuantizedCheckpoint.swift"
+   ],
+   "entryPoints": [
+    "Sources/TRELLIS2Runtime/QuantizedCheckpoint.swift"
+   ],
+   "dependsOn": [
+    "runtime-configuration",
+    "pipeline-manifest"
+   ],
+   "usedBy": [
+    "sparse-structure-flow",
+    "slat-flow",
+    "swift-tests",
+    "weight-converter"
    ]
   }
  ]

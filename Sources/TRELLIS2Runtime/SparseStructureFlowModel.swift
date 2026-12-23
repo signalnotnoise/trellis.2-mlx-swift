@@ -57,31 +57,15 @@ final class SparseStructureFlowModel: Module {
     }
 
     func load(from url: URL, promoteForDiagnostics: Bool = false) throws {
-        guard url.isFileURL, url.pathExtension == "safetensors" else {
-            throw TRELLIS2Error.incompatibleWeights(reason: "expected a local flow safetensors file")
-        }
-        do {
-            var source = try loadArrays(url: url, stream: .cpu)
-            var mapped: [String: MLXArray] = [:]
-            for (key, expected) in parameters().flattened() {
-                let path = Self.sourceKey(key)
-                guard let value = source.removeValue(forKey: path),
-                      value.shape == expected.shape, value.dtype == .bfloat16 else {
-                    throw TRELLIS2Error.incompatibleWeights(reason: "expected BF16 \(path) \(expected.shape)")
-                }
-                mapped[key] = promoteForDiagnostics ? value.asType(.float32) : value
-            }
-            if let extra = source.keys.sorted().first {
-                throw TRELLIS2Error.incompatibleWeights(reason: "unexpected flow tensor \(extra)")
-            }
-            try update(parameters: ModuleParameters.unflattened(mapped),
-                       verify: [.shapeMismatch, .noUnusedKeys, .allModelKeysSet])
-            eval(parameters())
-        } catch let error as TRELLIS2Error {
-            throw error
-        } catch {
-            throw TRELLIS2Error.incompatibleWeights(reason: String(describing: error))
-        }
+        try QuantizedCheckpoint.loadFlowWeights(
+            into: self,
+            blocks: blocks,
+            blockDimensions: dimensions,
+            from: url,
+            label: "flow",
+            sourceKey: Self.sourceKey,
+            promoteForDiagnostics: promoteForDiagnostics
+        )
     }
 
     struct Rotation {
@@ -137,7 +121,13 @@ final class SparseStructureFlowModel: Module {
     }
 
     final class Block: Module {
-        let qkv, selfOut, query, kv, crossOut, expand, contract: Linear
+        @ModuleInfo var qkv: Linear
+        @ModuleInfo var selfOut: Linear
+        @ModuleInfo var query: Linear
+        @ModuleInfo var kv: Linear
+        @ModuleInfo var crossOut: Linear
+        @ModuleInfo var expand: Linear
+        @ModuleInfo var contract: Linear
         @ParameterInfo var selfQ: MLXArray
         @ParameterInfo var selfK: MLXArray
         @ParameterInfo var crossQ: MLXArray
@@ -148,22 +138,51 @@ final class SparseStructureFlowModel: Module {
 
         init(_ d: Dimensions) {
             let w = d.width
-            qkv = linear(w, 3 * w)
-            selfOut = linear(w, w)
-            query = linear(w, w)
-            kv = linear(d.context, 2 * w)
-            crossOut = linear(w, w)
-            expand = linear(w, d.hidden)
-            contract = linear(d.hidden, w)
+            _qkv.wrappedValue = linear(w, 3 * w)
+            _selfOut.wrappedValue = linear(w, w)
+            _query.wrappedValue = linear(w, w)
+            _kv.wrappedValue = linear(d.context, 2 * w)
+            _crossOut.wrappedValue = linear(w, w)
+            _expand.wrappedValue = linear(w, d.hidden)
+            _contract.wrappedValue = linear(d.hidden, w)
             let shape = [d.heads, d.headWidth]
-            _selfQ.wrappedValue = .ones(shape)
-            _selfK.wrappedValue = .ones(shape)
-            _crossQ.wrappedValue = .ones(shape)
-            _crossK.wrappedValue = .ones(shape)
-            _normWeight.wrappedValue = .ones([w])
-            _normBias.wrappedValue = .zeros([w])
-            _modulation.wrappedValue = .zeros([6 * w])
+            _selfQ.wrappedValue = .ones(shape, dtype: .bfloat16)
+            _selfK.wrappedValue = .ones(shape, dtype: .bfloat16)
+            _crossQ.wrappedValue = .ones(shape, dtype: .bfloat16)
+            _crossK.wrappedValue = .ones(shape, dtype: .bfloat16)
+            _normWeight.wrappedValue = .ones([w], dtype: .bfloat16)
+            _normBias.wrappedValue = .zeros([w], dtype: .bfloat16)
+            _modulation.wrappedValue = .zeros([6 * w], dtype: .bfloat16)
             super.init()
+        }
+
+        func applyQuantization(_ d: Dimensions, spec: QuantizationSpec) throws {
+            let w = d.width
+            let updates: [(String, Module)] = [
+                ("qkv", try QuantizedCheckpoint.quantizedLinear(w, 3 * w, spec: spec)),
+                ("selfOut", try QuantizedCheckpoint.quantizedLinear(w, w, spec: spec)),
+                ("query", try QuantizedCheckpoint.quantizedLinear(w, w, spec: spec)),
+                ("kv", try QuantizedCheckpoint.quantizedLinear(d.context, 2 * w, spec: spec)),
+                ("crossOut", try QuantizedCheckpoint.quantizedLinear(w, w, spec: spec)),
+                ("expand", try QuantizedCheckpoint.quantizedLinear(w, d.hidden, spec: spec)),
+                ("contract", try QuantizedCheckpoint.quantizedLinear(d.hidden, w, spec: spec)),
+            ]
+            update(modules: ModuleChildren.unflattened(updates))
+        }
+
+        func resetToLinear(_ d: Dimensions) {
+            guard qkv is Quantized else { return }
+            let w = d.width
+            let updates: [(String, Module)] = [
+                ("qkv", linear(w, 3 * w)),
+                ("selfOut", linear(w, w)),
+                ("query", linear(w, w)),
+                ("kv", linear(d.context, 2 * w)),
+                ("crossOut", linear(w, w)),
+                ("expand", linear(w, d.hidden)),
+                ("contract", linear(d.hidden, w)),
+            ]
+            update(modules: ModuleChildren.unflattened(updates))
         }
 
         private func attention(_ q: MLXArray, _ k: MLXArray, _ v: MLXArray, rotation: Rotation?) -> MLXArray {

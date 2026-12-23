@@ -50,34 +50,26 @@ final class SLatFlowModel: Module {
         SparseStructureFlowModel.sourceKey(name)
     }
 
-    /// Strictly loads an original BF16 SLat flow safetensors checkpoint.
-    /// Every parameter key must exist with exact shape and BF16 dtype; extra keys fail.
+    /// Strictly loads an original BF16 or self-describing affine quantized SLat
+    /// flow safetensors checkpoint. Every parameter key must exist with exact
+    /// shape and dtype; extra keys fail.
     func load(from url: URL, promoteForDiagnostics: Bool = false) throws {
-        guard url.isFileURL, url.pathExtension == "safetensors" else {
-            throw TRELLIS2Error.incompatibleWeights(reason: "expected a local SLat flow safetensors file")
-        }
-        do {
-            var source = try loadArrays(url: url, stream: .cpu)
-            var mapped: [String: MLXArray] = [:]
-            for (key, expected) in parameters().flattened() {
-                let path = Self.sourceKey(key)
-                guard let value = source.removeValue(forKey: path),
-                      value.shape == expected.shape, value.dtype == .bfloat16 else {
-                    throw TRELLIS2Error.incompatibleWeights(reason: "expected BF16 \(path) \(expected.shape)")
-                }
-                mapped[key] = promoteForDiagnostics ? value.asType(.float32) : value
-            }
-            if let extra = source.keys.sorted().first {
-                throw TRELLIS2Error.incompatibleWeights(reason: "unexpected SLat flow tensor \(extra)")
-            }
-            try update(parameters: ModuleParameters.unflattened(mapped),
-                       verify: [.shapeMismatch, .noUnusedKeys, .allModelKeysSet])
-            eval(parameters())
-        } catch let error as TRELLIS2Error {
-            throw error
-        } catch {
-            throw TRELLIS2Error.incompatibleWeights(reason: String(describing: error))
-        }
+        let blockDims = SparseStructureFlowModel.Dimensions(
+            width: dimensions.width,
+            heads: dimensions.heads,
+            hidden: dimensions.hidden,
+            depth: dimensions.depth,
+            context: dimensions.context
+        )
+        try QuantizedCheckpoint.loadFlowWeights(
+            into: self,
+            blocks: blocks,
+            blockDimensions: blockDims,
+            from: url,
+            label: "SLat flow",
+            sourceKey: Self.sourceKey,
+            promoteForDiagnostics: promoteForDiagnostics
+        )
     }
 
     /// Samples a sparse latent tensor `[1, N, outChannels]` in float32 using

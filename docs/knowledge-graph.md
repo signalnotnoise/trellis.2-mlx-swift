@@ -99,6 +99,12 @@ flowchart TD
   glb --> sparse
   glb --> config
   glb --> mesh
+  qckpt["quantized-checkpoint"] --> config
+  qckpt --> pipe
+  flow --> qckpt
+  slat --> qckpt
+  stests --> qckpt
+  converter --> qckpt
   facade --> texstage
   facade --> vision
   facade --> flow
@@ -162,9 +168,9 @@ flowchart TD
 | Package manifest, platforms, mlx-swift pin | `Package.swift` (node `manifest`) |
 | Sampler presets, normalization vectors, typed errors | `Sources/TRELLIS2Runtime/TRELLIS2Configuration.swift` (node `runtime-configuration`) |
 | Alpha preparation and DINOv3 | `ConditioningImage.swift` and `DINOv3Conditioner.swift` (node `image-conditioning`) |
-| BF16 flow and 3D rotary attention | `Sources/TRELLIS2Runtime/SparseStructureFlowModel.swift` (node `sparse-structure-flow`) |
+| BF16/Q4/Q8 flow and 3D rotary attention | `Sources/TRELLIS2Runtime/SparseStructureFlowModel.swift` (node `sparse-structure-flow`) |
 | Mixed-precision FLiTo decoder, strict loading and occupancy | `Sources/TRELLIS2Runtime/SparseStructureStage.swift` (node `sparse-structure-stage`) |
-| Sparse-coordinate BF16 SLat flow (shape 32ch / texture 64ch) and sparse 3D RoPE | `Sources/TRELLIS2Runtime/SLatFlowModel.swift` (node `slat-flow`) |
+| Sparse-coordinate BF16/Q4/Q8 SLat flow (shape 32ch / texture 64ch) and sparse 3D RoPE | `Sources/TRELLIS2Runtime/SLatFlowModel.swift` (node `slat-flow`) |
 | Shape SLat sampling and Float32 denormalization | `Sources/TRELLIS2Runtime/ShapeSLatStage.swift` (node `shape-slat-stage`) |
 | Standalone shape SLat safetensors CLI interchange | `Sources/TRELLIS2Runtime/ShapeSLatDiagnostics.swift` (node `shape-slat-diagnostics`) |
 | Submanifold 3×3×3 sparse conv and channel-to-spatial upsampling | `Sources/TRELLIS2Runtime/SparseConv3d.swift` (node `sparse-conv3d`) |
@@ -175,9 +181,10 @@ flowchart TD
 | Texture SLat flow, guided PBR decode, and 8-checkpoint orchestration | `Sources/TRELLIS2Runtime/TextureSLatStage.swift` (node `texture-slat-stage`) |
 | Standalone texture SLat sample/decode CLI interchange | `Sources/TRELLIS2Runtime/TextureSLatDiagnostics.swift` (node `texture-slat-diagnostics`) |
 | Pure-Swift glTF 2.0 binary (`.glb`) PBR exporter | `Sources/TRELLIS2Runtime/GLBExporter.swift` (node `glb-exporter`) |
+| Self-describing affine Q4/Q8 flow checkpoint metadata and strict quantized loading | `Sources/TRELLIS2Runtime/QuantizedCheckpoint.swift` (node `quantized-checkpoint`) |
 | Sparse coordinates / canonicalization | `Sources/TRELLIS2Runtime/SparseTensor.swift` (node `sparse-tensor`) |
 | Flow-Euler schedule, dense MLX sampling and guidance | `Sources/TRELLIS2Runtime/FlowEulerSampler.swift` and `MLXFlowEulerSampler.swift` (node `flow-euler-sampler`) |
-| pipeline.json decoding, bundle manifest + check | `Sources/TRELLIS2Runtime/PipelineManifest.swift` (node `pipeline-manifest`) |
+| pipeline.json decoding, bundle manifest v1/v2 + QuantizationSpec + check | `Sources/TRELLIS2Runtime/PipelineManifest.swift` (node `pipeline-manifest`) |
 | Mesh / MeshWithVoxel / PBR layout | `Sources/TRELLIS2Runtime/Mesh.swift` (node `mesh`) |
 | Facade, bundle-validating init, generate stub | `Sources/TRELLIS2Runtime/TRELLIS2Runtime.swift` (node `runtime-facade`) |
 | Optional MLX3D adapter and tests | `Integrations/MLX3D/` (node `mlx3d-provider`) |

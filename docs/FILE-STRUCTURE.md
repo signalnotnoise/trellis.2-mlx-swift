@@ -1,6 +1,6 @@
 # FILE-STRUCTURE — trellis.2-mlx-swift
 
-Canonical map of the tree during M3. One line per meaningful file or
+Canonical map of the tree during M4. One line per meaningful file or
 directory. If a file exists and is not listed here, that is drift —
 fix it in the same commit (zero-drift rule, `AGENTS.md`).
 
@@ -28,14 +28,15 @@ trellis.2-mlx-swift/
 │   │   ├── SparseTensor.swift           # Pure-Swift sparse coordinates, canonical sort + dedup
 │   │   ├── MLXFlowEulerSampler.swift    # Dense float32 sampling and clean-sample guidance rescaling
 │   │   ├── FlowEulerSampler.swift       # Pure-Swift rescaled schedule + guidance-interval math
-│   │   ├── PipelineManifest.swift       # pipeline.json decoding, BundleManifest + bundle check (8 ckpts)
+│   │   ├── PipelineManifest.swift       # pipeline.json decoding, BundleManifest v1/v2 + QuantizationSpec, bundle check
+│   │   ├── QuantizedCheckpoint.swift    # Self-describing affine Q4/Q8 flow metadata + strict quantized loading
 │   │   ├── Mesh.swift                   # Mesh / MeshWithVoxel value types, PBR attribute layout
 │   │   ├── ConditioningImage.swift      # Alpha crop, foreground callback and normalized pixels
 │   │   ├── DINOv3Conditioner.swift       # ViT-L/16, 2D RoPE and local checkpoint loading
-│   │   ├── SparseStructureFlowModel.swift # BF16 transformer, 3D RoPE and strict loading
+│   │   ├── SparseStructureFlowModel.swift # BF16/Q4/Q8 transformer, 3D RoPE and strict loading
 │   │   ├── SparseStructureDiagnostics.swift # Direct and staged sparse coordinate exports
 │   │   ├── SparseStructureStage.swift  # Image-to-coordinate pipeline, sampling and decoding
-│   │   ├── SLatFlowModel.swift         # Sparse-coordinate BF16 SLat flow (shape 32ch / tex 64ch)
+│   │   ├── SLatFlowModel.swift         # Sparse-coordinate BF16/Q4/Q8 SLat flow (shape 32ch / tex 64ch)
 │   │   ├── ShapeSLatStage.swift        # Shape SLat sampling and Float32 denormalization
 │   │   ├── ShapeSLatDiagnostics.swift  # Standalone shape SLat safetensors CLI interchange
 │   │   ├── SparseConv3d.swift          # FlexGEMM submanifold 3×3×3 sparse conv and C2S upsampling
@@ -69,7 +70,8 @@ trellis.2-mlx-swift/
 │       ├── GLBExporterTests.swift        # GLB binary spec, linear RGB, PNG atlas, end-to-end runtime
 │       ├── SparseStructureDiagnosticsTests.swift # Input checks, coordinate and logit export
 │       ├── SparseStructureStageTests.swift # Reduced decoder forward, strict load and pooling
-│       ├── PipelineManifestTests.swift  # Fixture decoding, bundle check, honest stub error
+│       ├── PipelineManifestTests.swift  # Fixture decoding, bundle v1/v2 check, quantization validation
+│       ├── QuantizedFlowTests.swift     # Q4/Q8 load/sample parity, strict rejection, bundle-v2 generate
 │       └── Fixtures/
 │           ├── sparse-flow-shapes.json  # Original global and first-block parameter shapes
 │           ├── shape-slat-flow-shapes.json # Upstream shape SLat 512/1024 parameter shapes
@@ -81,10 +83,10 @@ trellis.2-mlx-swift/
 │   ├── compare_conditioner.py     # Local DINOv3 token comparison against Transformers
 │   ├── compare_sparse_flow.py      # Optional PyTorch MPS vs MLX step, block and occupancy checks
 │   ├── compare_sparse_decoder.py   # Optional CPU PyTorch vs MLX diagnostic
-│   ├── convert_weights.py          # Checkpoint mapping (8), manifest/normalization writing; mixed-precision decoder conversion
-│   └── test_convert_weights.py     # unittest for the mapping, manifest, header reading, conversion
+│   ├── convert_weights.py          # Checkpoint mapping (8), manifest v1/v2 writing; decoder conversion, flow Q4/Q8
+│   └── test_convert_weights.py     # unittest for the mapping, manifest, quantization vs MLX, conversion
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D27
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D28
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)

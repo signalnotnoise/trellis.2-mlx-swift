@@ -60,7 +60,7 @@ public struct ShapePipelineCheckpoints: Equatable, Sendable {
                 throw TRELLIS2Error.missingCheckpoint(stem: key)
             }
             let file = root.appendingPathComponent(required.file)
-            guard manifest.models.contains(required),
+            guard manifest.models.contains(where: { $0.matchesIdentity(required) }),
                   file.resolvingSymlinksInPath().pathComponents.starts(with: root.pathComponents),
                   (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
                 throw TRELLIS2Error.missingCheckpoint(stem: required.sourceStem)
@@ -321,6 +321,7 @@ public enum ShapeSLatStage {
             }
             return (tokens512, tokens1024)
         }()
+        Memory.clearCache()
 
         // 2. Sparse structure: flow and decoder run in separate scopes.
         try Task.checkCancellation()
@@ -334,6 +335,7 @@ public enum ShapeSLatStage {
                 noise: noise, context: cond512, parameters: configuration.sparseStructureSampler
             )
         }()
+        Memory.clearCache()
         try Task.checkCancellation()
         let ssRes = sparseGridResolutionOverride ?? pipelineType.sparseStructureResolution
         let ssCoords: SparseTensor = try {
@@ -344,6 +346,7 @@ public enum ShapeSLatStage {
                 logits: SparseStructureStage.forward(model, input: sparseLatent), resolution: ssRes
             )
         }()
+        Memory.clearCache()
         guard !ssCoords.coordinates.isEmpty else {
             throw TRELLIS2Error.invalidConfiguration(
                 reason: "sparse structure decoded zero occupied coordinates"
@@ -358,20 +361,24 @@ public enum ShapeSLatStage {
             seed: UInt64
         ) throws -> MLXArray {
             try Task.checkCancellation()
-            let flow = SLatFlowModel(slatFlowDimensions)
-            try flow.load(from: flowURL)
-            let noise = initialNoise(
-                seed: seed, tokenCount: coordinates.count, channels: slatFlowDimensions.outChannels
-            )
-            let latent = try flow.sample(
-                coordinates: coordinates,
-                noise: noise,
-                context: context,
-                parameters: configuration.shapeSLatSampler
-            )
-            let denorm = denormalize(latent, normalization: configuration.shapeSLatNormalization)
-                .squeezed(axis: 0)
-            eval(denorm)
+            let denorm: MLXArray = try {
+                let flow = SLatFlowModel(slatFlowDimensions)
+                try flow.load(from: flowURL)
+                let noise = initialNoise(
+                    seed: seed, tokenCount: coordinates.count, channels: slatFlowDimensions.outChannels
+                )
+                let latent = try flow.sample(
+                    coordinates: coordinates,
+                    noise: noise,
+                    context: context,
+                    parameters: configuration.shapeSLatSampler
+                )
+                let output = denormalize(latent, normalization: configuration.shapeSLatNormalization)
+                    .squeezed(axis: 0)
+                eval(output)
+                return output
+            }()
+            Memory.clearCache()
             return denorm
         }
 
@@ -408,6 +415,7 @@ public enum ShapeSLatStage {
                     upsampleTimes: cascadeUpsampleTimes
                 )
             }()
+            Memory.clearCache()
             let targetRes = pipelineType == .cascade1536 ? 1536 : 1024
             let quantized = try FlexiDualGridDecoder.quantizeCascadeCoordinates(
                 hrCoords,
@@ -486,6 +494,7 @@ public enum ShapeSLatStage {
                 maxHolePerimeter: maxHolePerimeter
             )
         }()
+        Memory.clearCache()
         return ShapeGenerationResult(mesh: decoded.mesh, shapeSLat: shape.shapeSLat, resolution: shape.resolution)
     }
 

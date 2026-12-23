@@ -140,6 +140,52 @@ public struct PipelineManifest: Codable, Sendable {
     }
 }
 
+// MARK: - Quantization specification
+
+/// Affine weight quantization metadata stored in bundle v2 manifests and
+/// self-describing quantized checkpoint safetensors headers.
+public struct QuantizationSpec: Codable, Equatable, Hashable, Sendable {
+    /// Bit width per packed weight (`4` or `8`).
+    public var bits: Int
+    /// Elements per quantization group (`32`, `64`, or `128`).
+    public var groupSize: Int
+    /// Quantization mode; currently only `"affine"` is supported.
+    public var mode: String
+
+    public init(bits: Int, groupSize: Int = 64, mode: String = "affine") {
+        self.bits = bits
+        self.groupSize = groupSize
+        self.mode = mode
+    }
+
+    /// Affine 4-bit quantization with group size 64.
+    public static let q4 = QuantizationSpec(bits: 4, groupSize: 64, mode: "affine")
+
+    /// Affine 8-bit quantization with group size 64.
+    public static let q8 = QuantizationSpec(bits: 8, groupSize: 64, mode: "affine")
+
+    /// Validates that `bits`, `groupSize`, and `mode` match supported MLX kernels.
+    ///
+    /// - Throws: ``TRELLIS2Error/invalidConfiguration(reason:)`` if unsupported.
+    public func validate() throws {
+        guard bits == 4 || bits == 8 else {
+            throw TRELLIS2Error.invalidConfiguration(
+                reason: "quantization bits must be 4 or 8, got \(bits)"
+            )
+        }
+        guard groupSize == 32 || groupSize == 64 || groupSize == 128 else {
+            throw TRELLIS2Error.invalidConfiguration(
+                reason: "quantization groupSize must be 32, 64, or 128, got \(groupSize)"
+            )
+        }
+        guard mode == "affine" else {
+            throw TRELLIS2Error.invalidConfiguration(
+                reason: "quantization mode must be 'affine', got '\(mode)'"
+            )
+        }
+    }
+}
+
 // MARK: - Converted bundle manifest
 
 /// One checkpoint entry in a converted bundle's `manifest.json`.
@@ -152,12 +198,28 @@ public struct BundleModelEntry: Codable, Equatable, Sendable {
     public var sourceRepository: String
     /// Upstream checkpoint stem (file name without extension).
     public var sourceStem: String
+    /// Optional per-checkpoint quantization metadata (bundle format version 2 only).
+    public var quantization: QuantizationSpec?
 
-    public init(key: String, file: String, sourceRepository: String, sourceStem: String) {
+    public init(
+        key: String,
+        file: String,
+        sourceRepository: String,
+        sourceStem: String,
+        quantization: QuantizationSpec? = nil
+    ) {
         self.key = key
         self.file = file
         self.sourceRepository = sourceRepository
         self.sourceStem = sourceStem
+        self.quantization = quantization
+    }
+
+    func matchesIdentity(_ other: BundleModelEntry) -> Bool {
+        key == other.key
+            && file == other.file
+            && sourceRepository == other.sourceRepository
+            && sourceStem == other.sourceStem
     }
 }
 
@@ -168,11 +230,19 @@ public struct BundleManifest: Codable, Equatable, Sendable {
     public var formatVersion: Int
     public var package: String
     public var models: [BundleModelEntry]
+    /// Optional bundle-wide quantization specification (format version 2 only).
+    public var quantization: QuantizationSpec?
 
-    public init(formatVersion: Int, package: String, models: [BundleModelEntry]) {
+    public init(
+        formatVersion: Int,
+        package: String,
+        models: [BundleModelEntry],
+        quantization: QuantizationSpec? = nil
+    ) {
         self.formatVersion = formatVersion
         self.package = package
         self.models = models
+        self.quantization = quantization
     }
 
     /// The eight checkpoints a complete TRELLIS.2-4B bundle must contain,
@@ -272,15 +342,35 @@ extension BundleManifest {
         do {
             let data = try Data(contentsOf: manifestURL)
             let manifest = try JSONDecoder().decode(BundleManifest.self, from: data)
-            guard manifest.package == "TRELLIS2", manifest.formatVersion == 1 else {
-                throw TRELLIS2Error.manifestDecodingFailed(reason: "expected TRELLIS2 format version 1")
+            guard manifest.package == "TRELLIS2",
+                  manifest.formatVersion == 1 || manifest.formatVersion == 2 else {
+                throw TRELLIS2Error.manifestDecodingFailed(
+                    reason: "expected TRELLIS2 format version 1 or 2"
+                )
+            }
+            if manifest.formatVersion == 1 {
+                guard manifest.quantization == nil,
+                      manifest.models.allSatisfy({ $0.quantization == nil }) else {
+                    throw TRELLIS2Error.manifestDecodingFailed(
+                        reason: "format version 1 does not support quantization metadata"
+                    )
+                }
+            } else {
+                do {
+                    try manifest.quantization?.validate()
+                    for entry in manifest.models {
+                        try entry.quantization?.validate()
+                    }
+                } catch let error as TRELLIS2Error {
+                    throw TRELLIS2Error.manifestDecodingFailed(reason: String(describing: error))
+                }
             }
             var keys = Set<String>()
             for entry in manifest.models {
                 guard keys.insert(entry.key).inserted else {
                     throw TRELLIS2Error.manifestDecodingFailed(reason: "duplicate model key '\(entry.key)'")
                 }
-                guard requiredModels.contains(entry) else {
+                guard requiredModels.contains(where: { $0.matchesIdentity(entry) }) else {
                     throw TRELLIS2Error.manifestDecodingFailed(reason: "unexpected model entry '\(entry.key)'")
                 }
             }
@@ -311,7 +401,7 @@ extension BundleManifest {
         let root = bundleURL.resolvingSymlinksInPath().standardizedFileURL
         for required in Self.requiredModels {
             let file = root.appendingPathComponent(required.file)
-            if !models.contains(required) {
+            if !models.contains(where: { $0.matchesIdentity(required) }) {
                 problems.append("manifest has no entry for '\(required.key)'")
             } else if file.resolvingSymlinksInPath().pathComponents.starts(with: root.pathComponents),
                       (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {

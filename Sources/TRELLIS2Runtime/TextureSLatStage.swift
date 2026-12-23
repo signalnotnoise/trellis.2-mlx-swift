@@ -67,7 +67,7 @@ public struct PipelineCheckpoints: Equatable, Sendable {
                 throw TRELLIS2Error.missingCheckpoint(stem: key)
             }
             let file = root.appendingPathComponent(required.file)
-            guard manifest.models.contains(required),
+            guard manifest.models.contains(where: { $0.matchesIdentity(required) }),
                   file.resolvingSymlinksInPath().pathComponents.starts(with: root.pathComponents),
                   (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
                 throw TRELLIS2Error.missingCheckpoint(stem: required.sourceStem)
@@ -484,6 +484,7 @@ public enum TextureSLatStage {
             eval(denorm)
             return denorm
         }()
+        Memory.clearCache()
 
         return try decodeLoaded(
             coordinates: shape.shapeSLat.coordinates,
@@ -526,6 +527,7 @@ public enum TextureSLatStage {
                 maxHolePerimeter: maxHolePerimeter
             )
         }()
+        Memory.clearCache()
 
         // Scope B: texture decoder consumes shape subdivisions and scales raw * 0.5 + 0.5 in FP32.
         try Task.checkCancellation()
@@ -553,6 +555,7 @@ public enum TextureSLatStage {
             }
             return (decoded.coordinates, rows)
         }()
+        Memory.clearCache()
 
         return MeshWithVoxel(
             vertices: shapeDecoded.mesh.vertices,

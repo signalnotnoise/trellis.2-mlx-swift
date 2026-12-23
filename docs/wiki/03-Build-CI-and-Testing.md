@@ -42,7 +42,9 @@ no weights, no live model:
   inclusivity, the Euler update.
 - `PipelineManifestTests` — decoding `Fixtures/pipeline.json` (a copy
   of upstream), decoded presets == Swift presets, required checkpoint
-  stems, bundle check on missing/complete/incomplete bundles, and
+  stems, bundle check on missing/complete/incomplete bundles, bundle
+  formatVersion 2 quantization validation (v1 with quantization fields
+  and invalid v2 specs rejected, quantized v2 bundle accepted), and
   `generate()` validation errors (unreadable image data, missing
   external DINOv3 checkpoint).
 
@@ -108,11 +110,22 @@ no weights, no live model:
   `metallicRoughnessTexture` channel packing, `alphaMode: "MASK"`),
   invalid input rejection, and end-to-end `TRELLIS2Runtime` 8-checkpoint
   bundle `generate(imageData:)` + `exportGLB` round-trip.
+- `QuantizedFlowTests` — single `QuantizedLinear` parity against its
+  dequantized dense weights (< 1% relative RMSE), production 30-block
+  quantized parameter count (1060), quantized vs BF16 sampling parity
+  for sparse/shape/texture flows (relative RMSE, Q8 < Q4), BF16↔Q4
+  reload on one instance, strict rejection of partial metadata, wrong
+  packed/scale dtypes, missing `.biases`, stray `.scales`, and
+  non-divisible widths, and an end-to-end Q4 bundle-v2 `generate`.
 
 Python (`scripts/test_convert_weights.py`): mapping-table integrity,
 agreement with upstream `pipeline.json`, manifest shape, exact
 normalization extraction, bundle writing, safetensors header reading,
 decoder layout conversion, failed-write preservation and unsupported keys.
+M4 adds pure-NumPy Q4/Q8 quantization checks (including parity against
+MLX `quantized_matmul` when MLX is installed, skipped on Ubuntu CI),
+raw BF16/`uint32` safetensors round-trips, manifest v1-vs-v2 rules, and
+the honest `NotImplementedError` for sparse U-Net decoder quantization.
 
 ## Manual decoder comparison
 

@@ -58,7 +58,7 @@ private func printUsage() {
       --version             Print the TRELLIS2Runtime version.
       --help, -h            Print this help.
 
-    Opaque images require external cutout preparation; quantization is planned for M4.
+    Opaque images require external cutout preparation. Flow checkpoints support BF16 and affine Q4/Q8 (bundle v1/v2).
     """
     print(usage)
 }
@@ -72,6 +72,18 @@ private func checkBundle(path: String) -> Int32 {
     let result = BundleManifest.check(bundleURL: url)
     if result.isValid {
         print("Bundle OK: \(path)")
+        if let manifest = try? BundleManifest.load(from: url) {
+            print("Format version: \(manifest.formatVersion)")
+            let quantized = manifest.models.compactMap { entry -> String? in
+                guard let spec = entry.quantization else { return nil }
+                return "\(entry.key)=q\(spec.bits)g\(spec.groupSize)"
+            }
+            if quantized.isEmpty {
+                print("Quantization: none (full precision)")
+            } else {
+                print("Quantized checkpoints: \(quantized.count)/\(BundleManifest.requiredModels.count) (\(quantized.joined(separator: ", ")))")
+            }
+        }
         print("Checkpoints present: \(result.presentStems.count)/\(BundleManifest.requiredCheckpointStems.count)")
         return 0
     }

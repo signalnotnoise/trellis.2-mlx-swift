@@ -120,9 +120,32 @@ Peak memory on full production shape/texture decoders remains unmeasured.
 
 ## M4 quantization notes
 
-Quantization targets the flow transformers first (largest, bf16),
-with the fp16 decoders second. Any quantized bundle must keep the
-bundle format contract (`docs/wiki/02-Weights-and-Bundle.md`) and
-record its quantization scheme in `manifest.json` metadata when it
-lands — that field does not exist at formatVersion 1 and adding it is
-part of the M4 design, not an M0 claim.
+Flow quantization has landed; decoder quantization has not. Plainly:
+the five BF16 flow transformers can ship as affine Q4 or Q8
+(`QuantizationSpec.q4` / `.q8`, group size 64 by default), which cuts the
+quantized projection payload to roughly one quarter (Q4) or one half
+(Q8) of BF16 plus per-group BF16 scales and biases. Only the seven
+in-block linear projections are packed, so norms, biases, embeddings,
+and boundary layers stay BF16, and the three FP16 decoders remain full
+precision (decoder quantization is planned M4.2 and the converter
+refuses it today). The scheme is recorded twice: per checkpoint in the
+safetensors header (`quantization_*` keys, scope `transformer_blocks`)
+and in bundle `formatVersion: 2` manifest metadata. The Swift loader
+swaps each block between `Linear` and `QuantizedLinear` to match the
+file it is given, so the same model instance can load BF16 and
+quantized checkpoints back to back, and v1 bundles are unaffected.
+
+Accuracy evidence so far is synthetic/reduced, not production: a single
+`QuantizedLinear` matches a dense layer holding its dequantized weights
+to under 1% relative RMSE, and full reduced flow models in Q8 track
+their BF16 counterparts an order of magnitude more closely than Q4, as
+expected. No full-weight (1.3B) quantized checkpoint has been run yet,
+and neither peak memory nor wall time has been measured for one; those
+numbers belong here in the same commit that first runs production
+quantized weights.
+
+Stage boundaries now also call `Memory.clearCache()` after each model
+scope releases (`SparseStructureStage`, `ShapeSLatStage`,
+`TextureSLatStage`), returning MLX's cached buffers to the system
+before the next checkpoint loads. This trades allocator reuse for a
+lower resident peak across the eight-checkpoint pipeline.

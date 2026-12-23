@@ -80,9 +80,15 @@ microsoft/TRELLIS.2-4B pipeline.json)
   `--export-glb` / `--generate` are implemented and verified (including
   Python `trimesh` GLB parsing). Full-weight production validation for
   shape/texture checkpoints remains optional/manual once downloaded.
-- **M4 — Quantization.** Quantized weight bundles (Alex's stated goal,
-  2026-12-17: quantize TRELLIS.2 weights so they are not as big and can
-  run on MLX), memory tuning, Mesquette / MLX3DRuntime integration.
+- **M4 — Quantization (in progress; flow quantization done on
+  synthetic/reduced tests).** Affine Q4/Q8 for the five BF16 flow
+  checkpoints (bundle formatVersion 2, self-describing safetensors
+  headers, pure-NumPy converter quantization verified against MLX
+  `quantized_matmul`), plus stage-boundary `Memory.clearCache()`.
+  Still open: sparse U-Net decoder quantization (M4.2), full-weight
+  production validation and memory/latency benchmarks, and Mesquette
+  integration. (Alex's stated goal, 2026-12-17: quantize TRELLIS.2
+  weights so they are not as big and can run on MLX.)
 
 ## 5. Decision log
 
@@ -290,3 +296,22 @@ microsoft/TRELLIS.2-4B pipeline.json)
   `key.auxiliaryURLs.first` to `conditionerURL` (rejecting `> 1`
   auxiliary URLs). CLI adds `--export-glb` and `--generate`. M4
   (quantization, memory tuning, and full-weight benchmarks) is next.
+- **D28 (2026-12-22) Flow-only affine quantization, bundle v2, no decoder
+  quantization yet.** `QuantizationSpec` (affine, bits 4/8, groupSize
+  32/64/128) is recorded both in bundle `formatVersion: 2` manifest
+  metadata (bundle-wide and per entry; v1 manifests carrying any
+  quantization field are rejected) and in each quantized checkpoint's
+  safetensors header (`quantization_mode/bits/group_size/scope`, scope
+  `transformer_blocks`). Scope is exactly the seven linear projections
+  inside each flow transformer block; norms, biases, `t_embedder`,
+  `adaLN_modulation`, boundary layers, all three FP16 decoders, and
+  DINOv3 stay full precision. `QuantizedCheckpoint.loadFlowWeights`
+  swaps blocks between `Linear` and `QuantizedLinear` per file under
+  the unchanged strict verify set, rejecting partial metadata, wrong
+  packed/scale dtypes, and FP32 diagnostic promotion. The converter
+  quantizes in pure NumPy (`--quantize`, `--quantize-flow`) and refuses
+  decoder quantization (`NotImplementedError`, planned M4.2). Stage
+  boundaries call `Memory.clearCache()`. Evidence is synthetic/reduced
+  (single-layer dequantized parity < 1% relative RMSE, reduced-model
+  Q8 < Q4 error, end-to-end Q4 bundle-v2 generation); production
+  full-weight accuracy and performance remain unmeasured.
