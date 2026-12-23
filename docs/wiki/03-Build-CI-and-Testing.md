@@ -117,15 +117,28 @@ no weights, no live model:
   reload on one instance, strict rejection of partial metadata, wrong
   packed/scale dtypes, missing `.biases`, stray `.scales`, and
   non-divisible widths, and an end-to-end Q4 bundle-v2 `generate`.
+- `QuantizedDecoderTests` — production quantized parameter counts
+  (shape 292→508, texture 284→492), single `SparseConv3d` parity
+  against its dequantized kernels (< 1% relative RMSE, pinning the
+  `(kernelIndex, outChannel)` flattening), guided texture decode
+  parity vs FP16 and vs dequantized weights (Q8 < Q4) with FP16
+  reload on one instance, end-to-end guided PBR decode through Q8
+  shape+texture decoders, quantized `upsample()`, and strict
+  rejection (wrong/partial scope metadata, FP32 promotion, wrong
+  packed/scale dtypes, missing `.biases`, stray `.scales`,
+  non-divisible channels, cross-scope flow rejection).
 
 Python (`scripts/test_convert_weights.py`): mapping-table integrity,
 agreement with upstream `pipeline.json`, manifest shape, exact
 normalization extraction, bundle writing, safetensors header reading,
 decoder layout conversion, failed-write preservation and unsupported keys.
-M4 adds pure-NumPy Q4/Q8 quantization checks (including parity against
-MLX `quantized_matmul` when MLX is installed, skipped on Ubuntu CI),
-raw BF16/`uint32` safetensors round-trips, manifest v1-vs-v2 rules, and
-the honest `NotImplementedError` for sparse U-Net decoder quantization.
+M4 adds pure-NumPy Q4/Q8 quantization checks for BF16 flows and FP16
+sparse U-Net decoders (including parity against MLX `quantized_matmul`
+when MLX is installed, skipped on Ubuntu CI — the FP16 check pins the
+conv-kernel flattening against a dense offset matmul), raw
+BF16/`uint32` safetensors round-trips, manifest v1-vs-v2 rules
+(7 of 8 entries quantized, never the sparse-structure decoder), and
+`--quantize-flow` / `--quantize-decoder` CLI coverage.
 
 ## Manual decoder comparison
 

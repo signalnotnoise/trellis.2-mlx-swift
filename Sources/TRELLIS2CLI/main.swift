@@ -58,7 +58,7 @@ private func printUsage() {
       --version             Print the TRELLIS2Runtime version.
       --help, -h            Print this help.
 
-    Opaque images require external cutout preparation. Flow checkpoints support BF16 and affine Q4/Q8 (bundle v1/v2).
+    Opaque images require external cutout preparation. Flow and sparse U-Net decoder checkpoints support full precision and affine Q4/Q8 (bundle v1/v2).
     """
     print(usage)
 }

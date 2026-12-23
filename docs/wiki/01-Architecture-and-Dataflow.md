@@ -42,11 +42,13 @@ Inside `TRELLIS2Runtime`, the runtime has three layers:
   with either `.vertexColors` (IEC linear `COLOR_0`) or
   `.bakedTextures(textureSize:)` (simplex-dilated PNG atlas).
   `TRELLIS2Runtime.generate(...)` and `TRELLIS2Provider` are wired end to
-  end. M4 adds flow-only affine Q4/Q8: `QuantizedCheckpoint` reads each
-  flow file's self-describing safetensors header and swaps transformer
-  blocks between `Linear` and `QuantizedLinear` under the same strict
-  loading rules, while decoders stay FP16; full-weight shape/texture
-  validation remains.
+  end. M4 adds affine Q4/Q8 for flows and sparse U-Net decoders:
+  `QuantizedCheckpoint` reads each file's self-describing safetensors
+  header (scope `transformer_blocks` or `sparse_unet_decoder`) and the
+  loaders swap blocks, convs, and linears between full-precision and
+  quantized forms under the same strict loading rules, while the FLiTo
+  sparse-structure decoder stays full precision; full-weight
+  shape/texture validation remains.
 - **Facade** — `TRELLIS2Runtime.swift`: validates a bundle, accepts an
   optional external `conditionerURL` (DINOv3), and delegates
   `generate(imageData:)` / `generate(image:)` to

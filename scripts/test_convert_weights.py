@@ -293,7 +293,7 @@ class QuantizationAndFlowTests(unittest.TestCase):
                 cw.convert_checkpoint_file(src, dst, key="sparse_structure_flow_model")
             self.assertEqual(dst.read_bytes(), b"sentinel")
 
-    def test_sparse_unet_decoder_passthrough_and_quantization_stub(self):
+    def test_sparse_unet_decoder_passthrough(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "shape_dec.safetensors"
             dst = Path(tmp) / "out.safetensors"
@@ -306,11 +306,118 @@ class QuantizationAndFlowTests(unittest.TestCase):
             loaded, meta = cw.read_safetensors_raw(dst)
             self.assertEqual(meta, {"format": "mlx"})
             self.assertEqual(loaded, raw_tensors)
-            with self.assertRaises(NotImplementedError):
+
+            # A quantized conversion of only excluded tensors keeps the payload
+            # identical but records the decoder quantization header.
+            cw.convert_checkpoint_file(
+                src, dst, key="tex_slat_decoder",
+                quantization={"bits": 4, "groupSize": 64, "mode": "affine"},
+            )
+            qloaded, qmeta = cw.read_safetensors_raw(dst)
+            self.assertEqual(qloaded, raw_tensors)
+            self.assertEqual(qmeta["quantization_scope"], "sparse_unet_decoder")
+
+    def test_sparse_unet_decoder_quantization(self):
+        rng = np.random.RandomState(11)
+        def f16(shape):
+            return (rng.randn(*shape) * 0.25).astype("<f2")
+        raw_tensors = {
+            "from_latent.weight": ("F16", [64, 32], f16((64, 32)).tobytes()),
+            "from_latent.bias": ("F16", [64], f16((64,)).tobytes()),
+            "output_layer.weight": ("F16", [7, 64], f16((7, 64)).tobytes()),
+            "blocks.0.0.conv.weight": ("F16", [64, 3, 3, 3, 64], f16((64, 3, 3, 3, 64)).tobytes()),
+            "blocks.0.0.conv.bias": ("F16", [64], f16((64,)).tobytes()),
+            "blocks.0.0.mlp.0.weight": ("F16", [256, 64], f16((256, 64)).tobytes()),
+            "blocks.0.0.mlp.2.weight": ("F16", [64, 256], f16((64, 256)).tobytes()),
+            "blocks.0.0.norm.weight": ("F16", [64], f16((64,)).tobytes()),
+            "blocks.0.1.conv1.weight": ("F16", [512, 3, 3, 3, 64], f16((512, 3, 3, 3, 64)).tobytes()),
+            "blocks.0.1.conv2.weight": ("F16", [64, 3, 3, 3, 64], f16((64, 3, 3, 3, 64)).tobytes()),
+            "blocks.0.1.to_subdiv.weight": ("F16", [8, 64], f16((8, 64)).tobytes()),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "shape_dec.safetensors"
+            dst = Path(tmp) / "out.safetensors"
+            cw.write_safetensors_raw(raw_tensors, src)
+            for bits in (4, 8):
+                spec = {"bits": bits, "groupSize": 64, "mode": "affine"}
+                cw.convert_checkpoint_file(src, dst, key="shape_slat_decoder", quantization=spec)
+                loaded, meta = cw.read_safetensors_raw(dst)
+                self.assertEqual(meta, {
+                    "format": "mlx",
+                    "quantization_mode": "affine",
+                    "quantization_bits": str(bits),
+                    "quantization_group_size": "64",
+                    "quantization_scope": "sparse_unet_decoder",
+                })
+                # Conv kernels flatten to [27 * Co, Ci * bits // 32] packed U32 + FP16 scales/biases.
+                self.assertEqual(loaded["blocks.0.0.conv.weight"][:2], ("U32", [27 * 64, 64 * bits // 32]))
+                self.assertEqual(loaded["blocks.0.0.conv.scales"][:2], ("F16", [27 * 64, 1]))
+                self.assertEqual(loaded["blocks.0.0.conv.biases"][:2], ("F16", [27 * 64, 1]))
+                self.assertEqual(loaded["blocks.0.1.conv1.weight"][:2], ("U32", [27 * 512, 64 * bits // 32]))
+                self.assertEqual(loaded["blocks.0.0.mlp.0.weight"][:2], ("U32", [256, 64 * bits // 32]))
+                self.assertEqual(loaded["blocks.0.0.mlp.2.scales"][:2], ("F16", [64, 4]))
+                self.assertEqual(loaded["blocks.0.1.to_subdiv.weight"][:2], ("U32", [8, 64 * bits // 32]))
+                # Excluded tensors stay byte-identical FP16.
+                for name in ("from_latent.weight", "output_layer.weight",
+                             "blocks.0.0.conv.bias", "blocks.0.0.norm.weight"):
+                    self.assertEqual(loaded[name], raw_tensors[name])
+
+            # Non-divisible conv input channels fail and preserve the destination.
+            dst.write_bytes(b"sentinel")
+            bad = dict(raw_tensors)
+            bad["blocks.0.0.conv.weight"] = ("F16", [64, 3, 3, 3, 48], f16((64, 3, 3, 3, 48)).tobytes())
+            cw.write_safetensors_raw(bad, src)
+            with self.assertRaises(ValueError):
                 cw.convert_checkpoint_file(
-                    src, dst, key="tex_slat_decoder",
+                    src, dst, key="shape_slat_decoder",
                     quantization={"bits": 4, "groupSize": 64, "mode": "affine"},
                 )
+            self.assertEqual(dst.read_bytes(), b"sentinel")
+
+    def test_quantize_fp16_matrix_and_conv_kernel_shapes(self):
+        rng = np.random.RandomState(3)
+        mat = (rng.randn(16, 128) * 0.5).astype(np.float16)
+        for bits in (4, 8):
+            packed, scales, biases = cw.quantize_fp16_matrix(mat, group_size=64, bits=bits)
+            self.assertEqual(packed.dtype, np.uint32)
+            self.assertEqual(packed.shape, (16, 128 * bits // 32))
+            self.assertEqual(scales.dtype, np.float16)
+            self.assertEqual(scales.shape, (16, 2))
+            self.assertEqual(biases.dtype, np.float16)
+        kernel = (rng.randn(8, 3, 3, 3, 64) * 0.5).astype(np.float16)
+        packed, scales, biases = cw.quantize_fp16_conv_kernel(kernel, group_size=64, bits=8)
+        self.assertEqual(packed.shape, (27 * 8, 16))
+        self.assertEqual(scales.shape, (27 * 8, 1))
+        with self.assertRaises(ValueError):
+            cw.quantize_fp16_matrix(np.zeros((4, 48), dtype=np.float16), group_size=64, bits=4)
+        with self.assertRaises(ValueError):
+            cw.quantize_fp16_conv_kernel(np.zeros((8, 3, 3, 64), dtype=np.float16))
+
+    def test_numpy_fp16_quantization_matches_mlx_quantized_matmul(self):
+        try:
+            import mlx.core as mx
+        except ImportError:
+            self.skipTest("mlx not installed (expected on Ubuntu CI)")
+
+        rng = np.random.RandomState(5)
+        co, ci = 16, 128
+        kernel = (rng.randn(co, 3, 3, 3, ci) * 0.25).astype(np.float16)
+        x = (rng.randn(4, ci) * 0.5).astype(np.float16)
+        offset = 13
+        w_offset = kernel.reshape(co, 27, ci)[:, offset, :].astype(np.float32)
+        y_ref = x.astype(np.float32) @ w_offset.T
+        ref_rms = float(np.sqrt(np.mean(y_ref ** 2)))
+
+        for bits, max_rel in ((8, 0.05), (4, 0.15)):
+            packed, scales, biases = cw.quantize_fp16_conv_kernel(kernel, group_size=64, bits=bits)
+            rows = slice(offset * co, (offset + 1) * co)
+            y_q = np.array(mx.quantized_matmul(
+                mx.array(x), mx.array(packed[rows]),
+                scales=mx.array(scales[rows]), biases=mx.array(biases[rows]),
+                transpose=True, group_size=64, bits=bits, mode="affine",
+            ).astype(mx.float32))
+            rel_rmse = float(np.sqrt(np.mean((y_ref - y_q) ** 2))) / ref_rms
+            self.assertLess(rel_rmse, max_rel)
 
     def test_manifest_v1_vs_v2_and_cli_quantize_flow(self):
         pipeline = load_fixture_pipeline()
@@ -324,7 +431,13 @@ class QuantizationAndFlowTests(unittest.TestCase):
         self.assertEqual(v2["formatVersion"], 2)
         self.assertEqual(v2["quantization"], spec)
         quantized_keys = [m["key"] for m in v2["models"] if "quantization" in m]
-        self.assertEqual(quantized_keys, list(cw.FLOW_CHECKPOINT_KEYS))
+        expected_quantized = [
+            entry["key"]
+            for entry in cw.CHECKPOINTS
+            if entry["key"] in cw.FLOW_CHECKPOINT_KEYS + cw.SPARSE_UNET_DECODER_KEYS
+        ]
+        self.assertEqual(quantized_keys, expected_quantized)
+        self.assertNotIn("sparse_structure_decoder", quantized_keys)
 
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "flow.safetensors"
@@ -341,6 +454,21 @@ class QuantizationAndFlowTests(unittest.TestCase):
             loaded, meta = cw.read_safetensors_raw(dst)
             self.assertEqual(meta["quantization_bits"], "8")
             self.assertEqual(loaded["blocks.0.mlp.mlp.0.weight"][0], "U32")
+
+            dec_src = Path(tmp) / "dec.safetensors"
+            dec_dst = Path(tmp) / "dec-q4.safetensors"
+            cw.write_safetensors_raw({
+                "blocks.0.0.conv.weight": ("F16", [64, 3, 3, 3, 64], np.ones((64, 3, 3, 3, 64), dtype="<f2").tobytes()),
+            }, dec_src)
+            rc = cw.main([
+                "--quantize-decoder", str(dec_src), str(dec_dst),
+                "--key", "tex_slat_decoder",
+                "--quantize", "4", "--group-size", "64",
+            ])
+            self.assertEqual(rc, 0)
+            dloaded, dmeta = cw.read_safetensors_raw(dec_dst)
+            self.assertEqual(dmeta["quantization_scope"], "sparse_unet_decoder")
+            self.assertEqual(dloaded["blocks.0.0.conv.weight"][:2], ("U32", [27 * 64, 8]))
 
     def test_numpy_quantization_matches_mlx_quantized_matmul(self):
         try:

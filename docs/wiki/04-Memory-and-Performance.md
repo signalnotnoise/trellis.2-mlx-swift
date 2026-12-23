@@ -121,20 +121,30 @@ Peak memory on full production shape/texture decoders remains unmeasured.
 
 ## M4 quantization notes
 
-Flow quantization has landed; decoder quantization has not. Plainly:
-the five BF16 flow transformers can ship as affine Q4 or Q8
-(`QuantizationSpec.q4` / `.q8`, group size 64 by default), which cuts the
-quantized projection payload to roughly one quarter (Q4) or one half
-(Q8) of BF16 plus per-group BF16 scales and biases. Only the seven
-in-block linear projections are packed, so norms, biases, embeddings,
-and boundary layers stay BF16, and the three FP16 decoders remain full
-precision (decoder quantization is planned M4.2 and the converter
-refuses it today). The scheme is recorded twice: per checkpoint in the
-safetensors header (`quantization_*` keys, scope `transformer_blocks`)
-and in bundle `formatVersion: 2` manifest metadata. The Swift loader
-swaps each block between `Linear` and `QuantizedLinear` to match the
-file it is given, so the same model instance can load BF16 and
-quantized checkpoints back to back, and v1 bundles are unaffected.
+Flow and sparse U-Net decoder quantization have landed; the FLiTo
+sparse-structure decoder is the one checkpoint class that is never
+quantized. Plainly: the five BF16 flow transformers can ship as affine
+Q4 or Q8 (`QuantizationSpec.q4` / `.q8`, group size 64 by default),
+which cuts the quantized projection payload to roughly one quarter
+(Q4) or one half (Q8) of BF16 plus per-group scales and biases. Only
+the seven in-block linear projections are packed, so flow norms,
+biases, embeddings, and boundary layers stay BF16. The two FP16
+sparse U-Net decoders (M4.2, scope `sparse_unet_decoder`) pack every
+`SparseConv3d` kernel — flattened `(kernelIndex, outChannel)` and
+applied per offset through `quantizedMM` at runtime, so resident
+memory falls just as it does for flows — plus their MLP/`to_subdiv`
+linears, while decoder norms, biases, `from_latent`, and the
+FP32-projected `output_layer` stay FP16. The scheme is recorded
+twice: per checkpoint in the safetensors header (`quantization_*`
+keys with its scope) and in bundle `formatVersion: 2` manifest
+metadata. The Swift loaders swap modules between full-precision and
+quantized forms to match the file given, so the same model instance
+can load full-precision and quantized checkpoints back to back, and
+v1 bundles are unaffected. Decoder accuracy evidence is
+synthetic/reduced only (single-conv dequantized parity under 1%
+relative RMSE; see `QuantizedDecoderTests`): no production decoder
+checkpoint has been downloaded, quantized, or measured yet, so no
+decoder size, speed, or mesh-quality numbers are claimed here.
 
 Accuracy evidence on synthetic/reduced weights: a single
 `QuantizedLinear` matches a dense layer holding its dequantized weights

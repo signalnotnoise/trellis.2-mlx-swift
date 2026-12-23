@@ -80,18 +80,19 @@ microsoft/TRELLIS.2-4B pipeline.json)
   `--export-glb` / `--generate` are implemented and verified (including
   Python `trimesh` GLB parsing). Full-weight production validation for
   shape/texture checkpoints remains optional/manual once downloaded.
-- **M4 — Quantization (in progress; flow quantization done, sparse
-  flow production-validated).** Affine Q4/Q8 for the five BF16 flow
-  checkpoints (bundle formatVersion 2, self-describing safetensors
+- **M4 — Quantization (in progress; flow + sparse U-Net decoder
+  quantization done, sparse flow production-validated).** Affine Q4/Q8
+  for the five BF16 flow checkpoints and the two FP16 sparse U-Net
+  decoders (bundle formatVersion 2, self-describing safetensors
   headers, pure-NumPy converter quantization verified against MLX
   `quantized_matmul`), plus stage-boundary `Memory.clearCache()`.
   Production `ss_flow` measured 2026-12-23: Q8 keeps occupancy
   (IoU 0.9908 @64³) at 53.8% of BF16 size; Q4 degrades it (0.8283) —
-  see `docs/wiki/04-Memory-and-Performance.md`. Still open: sparse
-  U-Net decoder quantization (M4.2), shape/texture flow production
-  validation, end-to-end quantized generation, and Mesquette
-  integration. (Alex's stated goal, 2026-12-17: quantize TRELLIS.2
-  weights so they are not as big and can run on MLX.)
+  see `docs/wiki/04-Memory-and-Performance.md`. Still open:
+  shape/texture flow and decoder production validation, end-to-end
+  quantized generation, and Mesquette integration. (Alex's stated
+  goal, 2026-12-17: quantize TRELLIS.2 weights so they are not as big
+  and can run on MLX.)
 
 ## 5. Decision log
 
@@ -327,3 +328,23 @@ microsoft/TRELLIS.2-4B pipeline.json)
   (single checkpoint, single input, single warm-cache run each) live in
   `docs/wiki/04-Memory-and-Performance.md`. Shape/texture flows and
   end-to-end quantized generation remain unmeasured.
+- **D30 (2026-12-23) Sparse U-Net decoder quantization (M4.2), runtime
+  quantized sparse convolution.** New header scope `sparse_unet_decoder`:
+  every `SparseConv3d` kernel is flattened in `(kernelIndex, outChannel)`
+  order to `[27·Co, Ci]`, affine-quantized along `Ci`, and applied at
+  runtime through `quantizedMM` per offset (packed `uint32`, FP16
+  scales/biases; FP32 cross-offset accumulation and conv bias unchanged).
+  MLP and `to_subdiv` linears swap to `QuantizedLinear` (FP16 scales);
+  norms, biases, `from_latent` (32 input channels), and the
+  FP32-projected `output_layer` stay FP16. The FLiTo sparse-structure
+  decoder is never quantized (different dense-conv layout, smallest
+  decoder). Production tensor counts become 508 (shape) / 492 (texture).
+  The decoder loader swaps modules to match the file header under the
+  unchanged strict verify set and cross-rejects the flow scope (and vice
+  versa). The converter quantizes FP16 sources in pure NumPy via a shared
+  affine core (`--quantize-decoder`, bundle `--quantize` now covers 7 of 8
+  checkpoints), verified against MLX `quantized_matmul` in the Python
+  tests. Evidence is synthetic/reduced (single-conv dequantized parity
+  < 1% relative RMSE, guided decode parity with Q8 < Q4, end-to-end
+  guided PBR decode on Q8 decoders); no production decoder checkpoint
+  has been downloaded or measured yet.

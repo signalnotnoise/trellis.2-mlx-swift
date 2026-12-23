@@ -10,6 +10,12 @@ import MLXNN
 /// proportional to the active voxel count. Dot products run in the tensor dtype
 /// (FP16 in production, FP32 under diagnostics) and cross-offset sums accumulate
 /// in FP32 before returning to `features.dtype`.
+///
+/// In quantized mode (`sparse_unet_decoder` scope) `weight` instead holds affine
+/// packed `uint32` kernels flattened to `[27 * outChannels, inChannels * bits / 32]`
+/// in `(kernelIndex, outChannel)` row order, with FP16 `scales` / `quantBiases`
+/// of shape `[27 * outChannels, inChannels / groupSize]`. Each offset then runs
+/// through `quantizedMM`; accumulation and bias handling are unchanged.
 final class SparseConv3d: Module {
     struct NeighborMap {
         struct Offset {
@@ -136,16 +142,51 @@ final class SparseConv3d: Module {
 
     let inChannels: Int
     let outChannels: Int
+    /// Affine quantization spec when this convolution was built for a quantized
+    /// checkpoint; `nil` for the original FP16 layout.
+    let quantization: QuantizationSpec?
     @ParameterInfo var weight: MLXArray
     @ParameterInfo var bias: MLXArray
+    @ParameterInfo var scales: MLXArray?
+    @ParameterInfo var quantBiases: MLXArray?
 
-    init(inChannels: Int, outChannels: Int) {
+    init(inChannels: Int, outChannels: Int, quantization: QuantizationSpec? = nil) {
         precondition(inChannels > 0 && outChannels > 0)
         self.inChannels = inChannels
         self.outChannels = outChannels
-        _weight.wrappedValue = .zeros([outChannels, 3, 3, 3, inChannels], dtype: .float16)
+        self.quantization = quantization
+        if let quantization {
+            precondition(inChannels.isMultiple(of: quantization.groupSize)
+                         && (inChannels * quantization.bits).isMultiple(of: 32),
+                         "quantized conv dimensions [\(outChannels), \(inChannels)] "
+                         + "are incompatible with q\(quantization.bits)g\(quantization.groupSize)")
+            let packedWidth = (inChannels * quantization.bits) / 32
+            let groupCount = inChannels / quantization.groupSize
+            _weight.wrappedValue = .zeros([27 * outChannels, packedWidth], dtype: .uint32)
+            _scales.wrappedValue = .zeros([27 * outChannels, groupCount], dtype: .float16)
+            _quantBiases.wrappedValue = .zeros([27 * outChannels, groupCount], dtype: .float16)
+        } else {
+            _weight.wrappedValue = .zeros([outChannels, 3, 3, 3, inChannels], dtype: .float16)
+        }
         _bias.wrappedValue = .zeros([outChannels], dtype: .float16)
         super.init()
+    }
+
+    /// Builds a quantized convolution after validating `spec` and channel divisibility.
+    static func quantized(inChannels: Int, outChannels: Int, spec: QuantizationSpec) throws -> SparseConv3d {
+        do {
+            try spec.validate()
+        } catch let error as TRELLIS2Error {
+            throw TRELLIS2Error.incompatibleWeights(reason: String(describing: error))
+        }
+        guard inChannels > 0, outChannels > 0,
+              inChannels.isMultiple(of: spec.groupSize),
+              (inChannels * spec.bits).isMultiple(of: 32) else {
+            throw TRELLIS2Error.incompatibleWeights(
+                reason: "conv dimensions [\(outChannels), \(inChannels)] are incompatible with q\(spec.bits)g\(spec.groupSize)"
+            )
+        }
+        return SparseConv3d(inChannels: inChannels, outChannels: outChannels, quantization: spec)
     }
 
     func callAsFunction(_ features: MLXArray, map: NeighborMap) -> MLXArray {
@@ -153,6 +194,9 @@ final class SparseConv3d: Module {
                      "expected [\(map.count), \(inChannels)] sparse features, got \(features.shape)")
         guard map.count > 0 else {
             return .zeros([0, outChannels], dtype: features.dtype)
+        }
+        if let quantization, let scales, let quantBiases {
+            return quantizedForward(features, map: map, spec: quantization, scales: scales, quantBiases: quantBiases)
         }
         let kernels = weight
             .reshaped([outChannels, 27, inChannels])
@@ -163,6 +207,31 @@ final class SparseConv3d: Module {
             let gathered = features.take(offset.sourceIndices, axis: 0)
             let contribution = matmul(gathered, kernels[offset.kernelIndex].squeezed(axis: 0)).asType(.float32)
             acc = acc.at[offset.destinationIndices].add(contribution)
+        }
+        return acc.asType(features.dtype)
+    }
+
+    private func quantizedForward(
+        _ features: MLXArray,
+        map: NeighborMap,
+        spec: QuantizationSpec,
+        scales: MLXArray,
+        quantBiases: MLXArray
+    ) -> MLXArray {
+        let packedKernels = weight.split(parts: 27, axis: 0)
+        let scaleKernels = scales.split(parts: 27, axis: 0)
+        let biasKernels = quantBiases.split(parts: 27, axis: 0)
+        func apply(_ rows: MLXArray, kernelIndex: Int) -> MLXArray {
+            quantizedMM(
+                rows, packedKernels[kernelIndex],
+                scales: scaleKernels[kernelIndex], biases: biasKernels[kernelIndex],
+                transpose: true, groupSize: spec.groupSize, bits: spec.bits, mode: .affine
+            ).asType(.float32)
+        }
+        var acc = apply(features, kernelIndex: 13) + bias.asType(.float32)
+        for offset in map.offsets {
+            let gathered = features.take(offset.sourceIndices, axis: 0)
+            acc = acc.at[offset.destinationIndices].add(apply(gathered, kernelIndex: offset.kernelIndex))
         }
         return acc.asType(features.dtype)
     }

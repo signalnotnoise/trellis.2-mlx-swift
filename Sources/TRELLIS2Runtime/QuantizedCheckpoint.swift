@@ -8,6 +8,10 @@ enum QuantizedCheckpointScope: String, Equatable, Sendable {
     /// norms, biases, embeddings, `t_embedder`, `adaLN_modulation`, and boundary
     /// layers stay in BF16.
     case transformerBlocks = "transformer_blocks"
+    /// Sparse U-Net decoder scope: every `SparseConv3d` kernel and the MLP /
+    /// `to_subdiv` linears are quantized; norms, biases, `from_latent`, and the
+    /// FP32-projected `output_layer` stay in FP16.
+    case sparseUnetDecoder = "sparse_unet_decoder"
 }
 
 /// Parsed self-describing quantization metadata from a safetensors header.

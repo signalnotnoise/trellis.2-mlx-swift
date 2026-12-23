@@ -23,13 +23,15 @@ pure-Swift `GLBExporter`, wired `TRELLIS2Runtime.generate(...)`,
 `TRELLIS2Provider` external DINOv3 support, and CLI `--export-glb` /
 `--generate`) are implemented and tested on synthetic/reduced fixtures.
 M4 is in progress: affine Q4/Q8 quantization of the five BF16 flow
-checkpoints (bundle formatVersion 2, `QuantizedCheckpoint`) and
-stage-boundary `Memory.clearCache()` are implemented and tested on
-synthetic/reduced fixtures, and the production sparse-structure flow
-is measured (Q8 keeps occupancy at about half the BF16 size; Q4
-degrades it — see `docs/wiki/04-Memory-and-Performance.md`). Decoder
-quantization (M4.2), shape/texture production validation, and
-end-to-end quantized generation remain. See `docs/PLAN.md` for M1–M4.
+checkpoints and the two FP16 sparse U-Net decoders (bundle
+formatVersion 2, `QuantizedCheckpoint`, scopes `transformer_blocks` /
+`sparse_unet_decoder`) and stage-boundary `Memory.clearCache()` are
+implemented and tested on synthetic/reduced fixtures, and the
+production sparse-structure flow is measured (Q8 keeps occupancy at
+about half the BF16 size; Q4 degrades it — see
+`docs/wiki/04-Memory-and-Performance.md`). Shape/texture production
+validation and end-to-end quantized generation remain. See
+`docs/PLAN.md` for M1–M4.
 
 Non-goals (the fence — see `docs/PLAN.md`): no training, no CUDA, no
 weights in this repo, and no redistribution of the gated / separately
@@ -84,11 +86,11 @@ Every runtime file lives in `Sources/TRELLIS2Runtime/`:
   `Sources/TRELLIS2CLI/main.swift`
 - Alpha crop and DINOv3 features: `ConditioningImage.swift`, `DINOv3Conditioner.swift`
 - Sparse flow transformer and direct BF16 / affine Q4-Q8 loading: `SparseStructureFlowModel.swift`
-- Self-describing quantized flow checkpoint metadata and strict loading: `QuantizedCheckpoint.swift`
+- Self-describing quantized checkpoint metadata (flow + sparse U-Net decoder scopes) and strict loading: `QuantizedCheckpoint.swift`
 - Sampling from image tokens and standalone FLiTo decoding: `SparseStructureStage.swift`
 - Sparse-coordinate SLat flow transformer and direct BF16 / affine Q4-Q8 loading: `SLatFlowModel.swift`
 - Shape SLat sampling, Float32 denormalization, and CLI diagnostics: `ShapeSLatStage.swift`, `ShapeSLatDiagnostics.swift`
-- Sparse 3D submanifold convolution and U-Net VAE decoders (shape + texture, direct FP16 loading): `SparseConv3d.swift`, `SparseUnetVaeDecoder.swift`, `FlexiDualGridDecoder.swift`
+- Sparse 3D submanifold convolution and U-Net VAE decoders (shape + texture, direct FP16 / affine Q4-Q8 loading): `SparseConv3d.swift`, `SparseUnetVaeDecoder.swift`, `FlexiDualGridDecoder.swift`
 - Pure-Swift flexible dual-grid mesh extraction and manifold hole filling (no MLX): `DualGridMeshExtractor.swift`
 - Pure-Swift sparse 3D voxel attribute sampling (no MLX): `SparseVoxelSampler.swift`
 - Texture SLat sampling, guided PBR decoding, full 8-checkpoint orchestration, and CLI diagnostics: `TextureSLatStage.swift`, `TextureSLatDiagnostics.swift`
@@ -96,7 +98,7 @@ Every runtime file lives in `Sources/TRELLIS2Runtime/`:
 - Local safetensors diagnostics: `SparseStructureDiagnostics.swift` and
   `scripts/compare_conditioner.py`, `scripts/compare_sparse_decoder.py`, `scripts/compare_sparse_flow.py`
   (optional manual comparisons only)
-- Weight conversion (decoder payload, flow validation, pure-NumPy flow Q4/Q8): `scripts/convert_weights.py`
+- Weight conversion (decoder payload, flow/decoder validation, pure-NumPy Q4/Q8): `scripts/convert_weights.py`
 
 ## Converter & docs checks
 
