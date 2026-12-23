@@ -80,13 +80,16 @@ microsoft/TRELLIS.2-4B pipeline.json)
   `--export-glb` / `--generate` are implemented and verified (including
   Python `trimesh` GLB parsing). Full-weight production validation for
   shape/texture checkpoints remains optional/manual once downloaded.
-- **M4 — Quantization (in progress; flow quantization done on
-  synthetic/reduced tests).** Affine Q4/Q8 for the five BF16 flow
+- **M4 — Quantization (in progress; flow quantization done, sparse
+  flow production-validated).** Affine Q4/Q8 for the five BF16 flow
   checkpoints (bundle formatVersion 2, self-describing safetensors
   headers, pure-NumPy converter quantization verified against MLX
   `quantized_matmul`), plus stage-boundary `Memory.clearCache()`.
-  Still open: sparse U-Net decoder quantization (M4.2), full-weight
-  production validation and memory/latency benchmarks, and Mesquette
+  Production `ss_flow` measured 2026-12-23: Q8 keeps occupancy
+  (IoU 0.9908 @64³) at 53.8% of BF16 size; Q4 degrades it (0.8283) —
+  see `docs/wiki/04-Memory-and-Performance.md`. Still open: sparse
+  U-Net decoder quantization (M4.2), shape/texture flow production
+  validation, end-to-end quantized generation, and Mesquette
   integration. (Alex's stated goal, 2026-12-17: quantize TRELLIS.2
   weights so they are not as big and can run on MLX.)
 
@@ -315,3 +318,12 @@ microsoft/TRELLIS.2-4B pipeline.json)
   (single-layer dequantized parity < 1% relative RMSE, reduced-model
   Q8 < Q4 error, end-to-end Q4 bundle-v2 generation); production
   full-weight accuracy and performance remain unmeasured.
+- **D29 (2026-12-23) Q8 is the production default; Q4 is opt-in only.**
+  Local production run of `ss_flow_img_dit_1_3B_64_bf16` quantized with
+  `--quantize-flow` and sampled by the Debug CLI on the saved M1 chair
+  inputs: Q8 g64 = 53.8% of BF16 bytes, ~45% less max RSS, ~32% faster,
+  occupancy IoU 0.9908 @64³ vs BF16; Q4 g64 = 29.1% of bytes but IoU
+  0.8283 @64³ (structure visibly degrades). Full table and caveats
+  (single checkpoint, single input, single warm-cache run each) live in
+  `docs/wiki/04-Memory-and-Performance.md`. Shape/texture flows and
+  end-to-end quantized generation remain unmeasured.

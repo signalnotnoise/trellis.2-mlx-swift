@@ -25,8 +25,11 @@ pure-Swift `GLBExporter`, wired `TRELLIS2Runtime.generate(...)`,
 M4 is in progress: affine Q4/Q8 quantization of the five BF16 flow
 checkpoints (bundle formatVersion 2, `QuantizedCheckpoint`) and
 stage-boundary `Memory.clearCache()` are implemented and tested on
-synthetic/reduced fixtures; decoder quantization (M4.2) and production
-full-pipeline validation remain. See `docs/PLAN.md` for M1–M4.
+synthetic/reduced fixtures, and the production sparse-structure flow
+is measured (Q8 keeps occupancy at about half the BF16 size; Q4
+degrades it — see `docs/wiki/04-Memory-and-Performance.md`). Decoder
+quantization (M4.2), shape/texture production validation, and
+end-to-end quantized generation remain. See `docs/PLAN.md` for M1–M4.
 
 Non-goals (the fence — see `docs/PLAN.md`): no training, no CUDA, no
 weights in this repo, and no redistribution of the gated / separately

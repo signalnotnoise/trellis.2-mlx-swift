@@ -38,7 +38,8 @@ The production model has 2,584,359,952 bytes of BF16 tensor payload.
 Lazy zero placeholders supply expected shapes. Each sampling call loads
 one model and builds one set of XYZ rotary tables for all steps. The
 standalone API returns host floats so the flow can be released before
-decoder loading. Peak memory with real weights remains unmeasured.
+decoder loading. Peak memory with real weights is measured below under
+"Production measurement: sparse-structure flow".
 
 The direct coordinate command keeps features and latents on the device
 between model calls. It writes only the selected grid and skips intermediate
@@ -135,14 +136,41 @@ swaps each block between `Linear` and `QuantizedLinear` to match the
 file it is given, so the same model instance can load BF16 and
 quantized checkpoints back to back, and v1 bundles are unaffected.
 
-Accuracy evidence so far is synthetic/reduced, not production: a single
+Accuracy evidence on synthetic/reduced weights: a single
 `QuantizedLinear` matches a dense layer holding its dequantized weights
 to under 1% relative RMSE, and full reduced flow models in Q8 track
 their BF16 counterparts an order of magnitude more closely than Q4, as
-expected. No full-weight (1.3B) quantized checkpoint has been run yet,
-and neither peak memory nor wall time has been measured for one; those
-numbers belong here in the same commit that first runs production
-quantized weights.
+expected.
+
+### Production measurement: sparse-structure flow (2026-12-23)
+
+One full-weight checkpoint has now been measured: the production
+`ss_flow_img_dit_1_3B_64_bf16` (2,584,426,920 bytes), quantized locally
+with `scripts/convert_weights.py --quantize-flow` to Q8
+(1,390,077,264 bytes, 53.8% of BF16) and Q4 (753,066,640 bytes, 29.1%),
+then sampled with the Debug `TRELLIS2CLI --sample-sparse` on the saved
+M1 chair inputs (1,029 real DINOv3 tokens + seeded noise, 12 steps) and
+decoded with the production sparse decoder. One warm-cache run each on
+an M3 Max (36 GB); `/usr/bin/time -l` process peaks; treat as single
+observations, not benchmark suites.
+
+| Weights | Wall time | Peak footprint | Max RSS | Latent rel. RMSE vs BF16 | Occupancy IoU @64³ |
+| --- | --- | --- | --- | --- | --- |
+| BF16 | 80.40 s | 5,100,752,160 B | 2,670,002,176 B | — | — (10,324 cells) |
+| Q8 g64 | 54.51 s | 3,907,749,760 B | 1,478,279,168 B | 10.67% | 0.9908 (95 disagreements) |
+| Q4 g64 | 52.15 s | 3,270,231,552 B | 841,007,104 B | 60.19% | 0.8283 (1,924 disagreements) |
+
+Reading this plainly: **Q8 is the sensible production default.** Its
+guided 12-step trajectory drifts from BF16 (10.67% latent relative
+RMSE) but the decoded structure is nearly unchanged (IoU 0.9957 @32³,
+0.9908 @64³), while using 46% less disk, ~45% less resident memory, and
+running ~32% faster in this Debug build. **Q4 fits and runs, but the
+structure visibly degrades** (IoU 0.9133 @32³, 0.8283 @64³) for only a
+small extra speed gain. The BF16 run reproduces the M1 occupancy record
+exactly (2,334 @32³, 10,324 @64³), which cross-checks the inputs. The
+other four flow checkpoints (shape/texture 512/1024) have not been
+downloaded or measured, and no end-to-end quantized generation has
+been run; those gaps remain open.
 
 Stage boundaries now also call `Memory.clearCache()` after each model
 scope releases (`SparseStructureStage`, `ShapeSLatStage`,

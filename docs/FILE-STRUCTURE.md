@@ -86,7 +86,7 @@ trellis.2-mlx-swift/
 │   ├── convert_weights.py          # Checkpoint mapping (8), manifest v1/v2 writing; decoder conversion, flow Q4/Q8
 │   └── test_convert_weights.py     # unittest for the mapping, manifest, quantization vs MLX, conversion
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D28
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D29
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)
