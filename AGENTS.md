@@ -26,11 +26,11 @@ M4 is in progress: affine Q4/Q8 quantization of the five BF16 flow
 checkpoints and the two FP16 sparse U-Net decoders (bundle
 formatVersion 2, `QuantizedCheckpoint`, scopes `transformer_blocks` /
 `sparse_unet_decoder`) and stage-boundary `Memory.clearCache()` are
-implemented and tested on synthetic/reduced fixtures, and the
-production sparse-structure flow is measured (Q8 keeps occupancy at
-about half the BF16 size; Q4 degrades it — see
-`docs/wiki/04-Memory-and-Performance.md`). Shape/texture production
-validation and end-to-end quantized generation remain. See
+implemented and tested on synthetic/reduced fixtures, and production
+weights are measured end to end at pipeline `512` (Q8 bundle is 54.2%
+of full-precision bytes and its GLB geometry matches within 0.45%
+Chamfer RMS — see `docs/wiki/04-Memory-and-Performance.md`).
+`1024_cascade` production runs and Release benchmarks remain. See
 `docs/PLAN.md` for M1–M4.
 
 Non-goals (the fence — see `docs/PLAN.md`): no training, no CUDA, no

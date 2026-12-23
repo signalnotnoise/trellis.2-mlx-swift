@@ -80,19 +80,21 @@ microsoft/TRELLIS.2-4B pipeline.json)
   `--export-glb` / `--generate` are implemented and verified (including
   Python `trimesh` GLB parsing). Full-weight production validation for
   shape/texture checkpoints remains optional/manual once downloaded.
-- **M4 — Quantization (in progress; flow + sparse U-Net decoder
-  quantization done, sparse flow production-validated).** Affine Q4/Q8
-  for the five BF16 flow checkpoints and the two FP16 sparse U-Net
-  decoders (bundle formatVersion 2, self-describing safetensors
-  headers, pure-NumPy converter quantization verified against MLX
-  `quantized_matmul`), plus stage-boundary `Memory.clearCache()`.
-  Production `ss_flow` measured 2026-12-23: Q8 keeps occupancy
-  (IoU 0.9908 @64³) at 53.8% of BF16 size; Q4 degrades it (0.8283) —
-  see `docs/wiki/04-Memory-and-Performance.md`. Still open:
-  shape/texture flow and decoder production validation, end-to-end
-  quantized generation, and Mesquette integration. (Alex's stated
-  goal, 2026-12-17: quantize TRELLIS.2 weights so they are not as big
-  and can run on MLX.)
+- **M4 — Quantization (in progress; quantization done and
+  production-validated end to end at 512).** Affine Q4/Q8 for the five
+  BF16 flow checkpoints and the two FP16 sparse U-Net decoders (bundle
+  formatVersion 2, self-describing safetensors headers, pure-NumPy
+  converter quantization verified against MLX `quantized_matmul`),
+  plus stage-boundary `Memory.clearCache()`. Production measurements
+  2026-12-23: `ss_flow` Q8 keeps occupancy (IoU 0.9908 @64³; Q4 0.8283),
+  and full `--generate` runs at pipeline `512` from v1 and Q8 bundles
+  produce geometrically matching GLBs (Chamfer RMS 0.45% of bbox
+  diagonal) at 54.2% of the weight bytes — see
+  `docs/wiki/04-Memory-and-Performance.md`. Still open:
+  `1024_cascade`/`1536_cascade` production runs, Release-build
+  benchmarks, perceptual texture-quality check, and Mesquette
+  integration. (Alex's stated goal, 2026-12-17: quantize TRELLIS.2
+  weights so they are not as big and can run on MLX.)
 
 ## 5. Decision log
 
@@ -348,3 +350,19 @@ microsoft/TRELLIS.2-4B pipeline.json)
   < 1% relative RMSE, guided decode parity with Q8 < Q4, end-to-end
   guided PBR decode on Q8 decoders); no production decoder checkpoint
   has been downloaded or measured yet.
+- **D31 (2026-12-23) Production end-to-end Q8 validation at pipeline
+  512.** Downloaded the remaining TRELLIS.2-4B checkpoints (four SLat
+  flows, both sparse U-Net decoders) and built local v1
+  (14,967,462,750 weight bytes) and Q8 g64 v2 (8,106,895,566 bytes,
+  54.2%) bundles; both pass `--check-bundle`. `--generate` (TripoSR
+  chair cutout, production DINOv3, seed 42, Debug CLI, one run each):
+  v1 154.21 s / peak footprint 21.91 GB / 884,002 verts; Q8 189.63 s /
+  21.23 GB / 903,164 verts. Geometry matches (Chamfer RMS 0.45% of
+  bbox diagonal, volume within 1.8%); PBR mean factors drift more
+  (metallic 0.001→0.074, roughness 0.497→0.581) and remain unchecked
+  perceptually. Q8 end-to-end was slower in Debug despite the sparse
+  flow alone being faster, and peak footprint is activation-dominated,
+  so Q8's proven wins are disk size and max RSS (−45%), not Debug wall
+  time. `1024_cascade`/`1536_cascade` production runs and
+  Release-build benchmarks remain open. Full table in
+  `docs/wiki/04-Memory-and-Performance.md`.

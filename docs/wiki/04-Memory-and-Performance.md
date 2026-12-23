@@ -142,9 +142,9 @@ quantized forms to match the file given, so the same model instance
 can load full-precision and quantized checkpoints back to back, and
 v1 bundles are unaffected. Decoder accuracy evidence is
 synthetic/reduced only (single-conv dequantized parity under 1%
-relative RMSE; see `QuantizedDecoderTests`): no production decoder
-checkpoint has been downloaded, quantized, or measured yet, so no
-decoder size, speed, or mesh-quality numbers are claimed here.
+relative RMSE; see `QuantizedDecoderTests`). Production decoder
+numbers come from the end-to-end run below, not isolated decoder
+benchmarks.
 
 Accuracy evidence on synthetic/reduced weights: a single
 `QuantizedLinear` matches a dense layer holding its dequantized weights
@@ -178,9 +178,47 @@ running ~32% faster in this Debug build. **Q4 fits and runs, but the
 structure visibly degrades** (IoU 0.9133 @32³, 0.8283 @64³) for only a
 small extra speed gain. The BF16 run reproduces the M1 occupancy record
 exactly (2,334 @32³, 10,324 @64³), which cross-checks the inputs. The
-other four flow checkpoints (shape/texture 512/1024) have not been
-downloaded or measured, and no end-to-end quantized generation has
-been run; those gaps remain open.
+other four flow checkpoints (shape/texture 512/1024) were measured
+later the same day in the end-to-end run below.
+
+### Production end-to-end generation: full precision vs Q8 (2026-12-23)
+
+All eight production checkpoints (TRELLIS.2-4B snapshot `af44b45`, plus
+the TRELLIS-image-large sparse decoder) were converted into two local
+bundles — formatVersion 1 full precision (14,967,462,750 weight bytes)
+and formatVersion 2 Q8 g64 (8,106,895,566 weight bytes, 54.2%; per-file:
+flows 2,584,426,920 → ~1,390 MB each, sparse U-Net decoders
+948,490,526 → 504,074,342 shape and 948,458,844 → 504,056,284 texture,
+sparse-structure decoder unchanged at 147,591,996) — and each bundle
+generated a GLB from the TripoSR chair cutout (512×512 RGBA) with the
+external production DINOv3 checkpoint, `--seed 42 --pipeline 512`,
+Debug CLI, one run each on an M3 Max (36 GB).
+
+| Bundle | Wall time | Peak footprint | Max RSS | GLB bytes | Vertices / faces |
+| --- | --- | --- | --- | --- | --- |
+| v1 full precision | 154.21 s | 21,905,410,880 B | 2,670,264,320 B | 58,773,900 | 884,002 / 1,951,052 |
+| v2 Q8 g64 | 189.63 s | 21,227,768,256 B | 1,480,409,088 B | 60,509,808 | 903,164 / 2,031,838 |
+
+Geometry comparison (`trimesh`, 50k surface samples per mesh,
+point-to-point Chamfer): bounding boxes agree to ~0.001, signed volume
+−0.01818 vs −0.01785 (−1.8%; sign is the winding convention), surface
+area 3.118 vs 3.264 (+4.7%), Chamfer RMS 0.00594 (0.45% of the
+1.334 bounding-box diagonal), Hausdorff 0.0192. So at 512 the Q8 mesh
+is geometrically the same chair with slightly rougher surface detail.
+The PBR summary factors drift more than the geometry: mean metallic
+0.001 (v1) vs 0.074 (Q8) and mean roughness 0.497 vs 0.581, because
+those single scalars average the whole texture stage's accumulated Q8
+error; treat Q8 texture fidelity as visibly approximate pending a
+perceptual check, which has not been done. Two honest surprises: the
+Q8 end-to-end run was ~23% **slower** in this Debug build (the sparse
+flow alone was faster in Q8; 27 `quantizedMM` calls per decoder conv
+appear to cost more than dense FP16 matmuls here), and peak footprint
+barely moved because end-to-end peak is dominated by production-width
+decoder activations, not weights — max RSS still fell 45%. Neither
+mesh is watertight after hole filling at these settings, matching
+full-precision behavior rather than a quantization defect. The
+`1024_cascade` (default) and `1536_cascade` pipelines have not been
+run at production weights yet.
 
 Stage boundaries now also call `Memory.clearCache()` after each model
 scope releases (`SparseStructureStage`, `ShapeSLatStage`,
