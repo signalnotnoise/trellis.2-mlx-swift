@@ -63,6 +63,14 @@ struct TRELLIS2ProviderTests {
         await #expect(throws: MLX3DProviderError.incompatibleOptions(descriptor.id)) {
             try await session.generate(.imageToMesh(input, options: .custom(1)), using: key)
         }
+        let trellisOptions = TRELLIS2GenerationOptions(pipelineType: .resolution512, seed: 7)
+        #expect(trellisOptions.configuration.pipelineType == .resolution512)
+        #expect(trellisOptions.configuration.seed == 7)
+        #expect(TRELLIS2GenerationOptions().configuration == TRELLIS2Configuration.upstreamDefault)
+        await #expect(throws: TRELLIS2Error.missingCheckpoint(stem: "dinov3-vitl16-pretrain-lvd1689m")) {
+            try await session.generate(
+                .imageToMesh(input, options: .custom(trellisOptions)), using: key)
+        }
         await #expect(throws: MLX3DProviderError.incompatibleOptions(descriptor.id)) {
             try await session.generate(.imageToMesh(input, batchSize: 2), using: key)
         }
