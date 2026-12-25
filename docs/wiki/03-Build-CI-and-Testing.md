@@ -18,10 +18,14 @@ xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPack
 
 - **macos** — GitHub-hosted `macos-26`, Xcode 26.5 selected explicitly,
   Metal toolchain ensured, `xcodebuild build` for `TRELLIS2CLI` and
-  `xcodebuild test` for the `TRELLIS2-Package` and `TRELLIS2Integration` schemes.
-  The provider suite registers with a real MLX3DSession, uses temporary
-  empty checkpoints and checks request errors and synthetic geometry.
-  Only the integration package resolves MLX3DRuntime. Both use FLiToRuntime.
+  `xcodebuild test` for the `TRELLIS2-Package` scheme, plus
+  `./run_tests.sh --provider` for the `TRELLIS2Integration-Package`
+  scheme. The provider suite registers with a real MLX3DSession, uses
+  temporary empty checkpoints and checks request errors and synthetic
+  geometry. Since D34 the root package itself declares the
+  `TRELLIS2Provider` product and resolves MLX3DRuntime; the nested
+  `Integrations/MLX3D` package is a tests-only harness. Both use
+  FLiToRuntime.
 - **docs** — Ubuntu: installs numpy and safetensors and runs
   `python3 -m unittest scripts/test_convert_weights.py`.
 

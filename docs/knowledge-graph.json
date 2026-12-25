@@ -373,11 +373,11 @@
    "kind": "module",
    "modules": [
     "Integrations/MLX3D/Package.swift",
-    "Integrations/MLX3D/Sources/TRELLIS2Provider/TRELLIS2Provider.swift",
+    "Sources/TRELLIS2Provider/TRELLIS2Provider.swift",
     "Integrations/MLX3D/Tests/TRELLIS2ProviderTests/TRELLIS2ProviderTests.swift"
    ],
    "entryPoints": [
-    "Integrations/MLX3D/Sources/TRELLIS2Provider/TRELLIS2Provider.swift"
+    "Sources/TRELLIS2Provider/TRELLIS2Provider.swift"
    ],
    "dependsOn": [
     "runtime-facade",

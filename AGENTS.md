@@ -7,9 +7,11 @@ before broad searches.
 
 `trellis.2-mlx-swift` is a Swift package: a native Swift + MLX port of
 Microsoft's **TRELLIS.2** image-to-3D model (O-Voxel representation,
-PBR structured latents) for Apple Silicon. Two products with one
+PBR structured latents) for Apple Silicon. Three products with one
 dependency direction: `TRELLIS2Runtime` (library, depends on MLX, MLXNN and
-FLiToRuntime) ← `TRELLIS2CLI` (executable). Tests live in
+FLiToRuntime) ← `TRELLIS2CLI` (executable) and `TRELLIS2Provider`
+(MLX3DRuntime adapter library, in `Sources/TRELLIS2Provider/`; tests stay
+in the nested `Integrations/MLX3D` harness package). Tests live in
 `TRELLIS2RuntimeTests`. Platforms: macOS 14 / iOS 17 / visionOS 1,
 declared once in `Package.swift`. Swift tools 6.3, `mlx-swift`
 `0.33.1..<0.34.0`.

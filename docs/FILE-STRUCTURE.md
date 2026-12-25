@@ -15,12 +15,11 @@ trellis.2-mlx-swift/
 ├── CONTRIBUTING.md                 # Build/test workflow and coding rules for contributors
 ├── LICENSE                         # MIT, Copyright (c) 2026 Ismael Alex Otero
 ├── NOTICE                          # Upstream attribution; TRELLIS.2 / DINOv3 / RMBG-2.0 licenses separated
-├── Package.swift                   # Package TRELLIS2: TRELLIS2Runtime + TRELLIS2CLI, mlx-swift 0.33.1..<0.34.0
+├── Package.swift                   # Package TRELLIS2: TRELLIS2Runtime + TRELLIS2CLI + TRELLIS2Provider, mlx-swift 0.33.1..<0.34.0
 ├── README.md                       # Overview, M1 status, quickstart, licensing
 ├── run_tests.sh                    # xcodebuild test runner (never swift test — metallib rule)
 ├── Integrations/MLX3D/
-│   ├── Package.swift               # Local adapter package targeting MLX3DRuntime 0.5.x
-│   ├── Sources/TRELLIS2Provider/TRELLIS2Provider.swift         # Session adapter and geometry conversion
+│   ├── Package.swift               # Provider test harness (tests only; product lives in the root package)
 │   └── Tests/TRELLIS2ProviderTests/TRELLIS2ProviderTests.swift # Session and mesh tests
 ├── Sources/
 │   ├── TRELLIS2Runtime/
@@ -48,8 +47,10 @@ trellis.2-mlx-swift/
 │   │   ├── TextureSLatDiagnostics.swift # Standalone texture SLat sample/decode/export CLI interchange
 │   │   ├── GLBExporter.swift           # Pure-Swift glTF 2.0 GLB export (vertex PBR / baked PNG atlas)
 │   │   └── TRELLIS2Runtime.swift        # Facade: bundle-validating init + wired generate()
-│   └── TRELLIS2CLI/
-│       └── main.swift                   # Help, version, bundle check, diagnostics, --export-glb, --generate
+│   ├── TRELLIS2CLI/
+│   │   └── main.swift                   # Help, version, bundle check, diagnostics, --export-glb, --generate
+│   └── TRELLIS2Provider/
+│       └── TRELLIS2Provider.swift       # MLX3DLoadableProvider adapter (imageToMesh) and geometry conversion
 ├── Tests/
 │   └── TRELLIS2RuntimeTests/
 │       ├── FixtureLoader.swift          # Loads Fixtures/ via #filePath
@@ -87,7 +88,7 @@ trellis.2-mlx-swift/
 │   ├── convert_weights.py          # Checkpoint mapping (8), manifest v1/v2 writing; decoder conversion, Q4/Q8
 │   └── test_convert_weights.py     # unittest for the mapping, manifest, BF16/FP16 quantization vs MLX
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D33
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D34
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)

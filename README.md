@@ -27,9 +27,12 @@ See the [milestones](docs/PLAN.md).
 
 ## Experimental MLX3D integration
 
-The [local adapter](Integrations/MLX3D) targets MLX3DRuntime 0.5.x.
-It can register, validate a bundle and route one image to the generation stub.
-Generation remains unavailable. See the [registration example](docs/wiki/01-Architecture-and-Dataflow.md#optional-mlx3d-provider).
+The root package's `TRELLIS2Provider` product
+(`Sources/TRELLIS2Provider/`) targets MLX3DRuntime 0.5.x. Register it
+with an `MLX3DSession`, pass a converted bundle (and the external
+DINOv3 checkpoint as the key's single auxiliary URL), and route one
+image to `TRELLIS2Runtime.generate(image:)`. See the
+[registration example](docs/wiki/01-Architecture-and-Dataflow.md#optional-mlx3d-provider).
 
 ## The upstream pipeline
 

@@ -21,7 +21,7 @@ DESTINATION="platform=macOS"
 SCHEME="TRELLIS2-Package"
 if [[ "$FILTER" == "--provider" ]]; then
     cd "$(dirname "$0")/Integrations/MLX3D"
-    SCHEME="TRELLIS2Integration"
+    SCHEME="TRELLIS2Integration-Package"
     FILTER=""
 fi
 

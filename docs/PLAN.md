@@ -398,3 +398,24 @@ microsoft/TRELLIS.2-4B pipeline.json)
   trajectory divergence, not a Q8 bias). Splat-render limits are
   recorded in the wiki; `--mode texture` output was not separately
   rendered. `1536_cascade` remains unrun.
+- **D34 (2026-12-23) Mesquette integration shape: root provider
+  product, published Q8 bundle, per-user DINOv3.** User decisions:
+  `TRELLIS2Provider` becomes a product of this repo's root
+  `Package.swift` (source moved to `Sources/TRELLIS2Provider/`, root
+  package now resolves `mlx-3d-runtime-swift` 0.5.x, nested
+  `Integrations/MLX3D` reduced to a tests-only harness with scheme
+  `TRELLIS2Integration-Package`), tagged `v0.1.0` for downstream
+  version dependencies. Mesquette registers it externally via
+  `ProviderRegistry` (not a builtin), with image-only picker routing
+  under the same invariant as TripoSR. Weights: the MIT Q8 bundle is
+  published to a `signalNotNoise` Hugging Face repo for
+  `HFBundleDownloader`; DINOv3 is never redistributed — Mesquette
+  downloads it from `facebook/dinov3-vitl16-pretrain-lvd1689m` with
+  each user's own HF token (owner account access verified granted
+  2026-12-23 via `whoami` + signed-download redirect; the repo is
+  `gated: manual`, so every end user needs their own Meta approval).
+  Scope this session: wire and build-verify Mesquette (its tree has
+  unrelated in-progress work and stays uncommitted); no in-app
+  production generation run. Note Mesquette additionally needs its
+  MLX3DRuntime pin raised 0.3.0 → 0.5.0 because the provider API
+  only exists since 0.5.0.

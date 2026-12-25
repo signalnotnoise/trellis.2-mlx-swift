@@ -180,9 +180,10 @@ vectors from upstream `pipeline.json` (`SLatNormalization.shape` /
 
 ## Optional MLX3D provider
 
-Add the local package at `Integrations/MLX3D` from a full checkout.
-It references the root package by relative path. Import the adapter
-and MLX3DRuntime in a host that uses the 0.5.x provider API.
+Depend on this package's `TRELLIS2Provider` product (root
+`Package.swift`, since D34). Import the adapter and MLX3DRuntime in a
+host that uses the 0.5.x provider API. The nested
+`Integrations/MLX3D` package is now only the provider test harness.
 
 ```swift
 import Foundation
