@@ -74,6 +74,17 @@ decoders). Tensor counts when quantized: 1060 per 30-block flow
 (640 baseline + 30 × 7 × scales/biases), 508 shape decoder
 (292 + 108 × 2), and 492 texture decoder (284 + 104 × 2).
 
+**Published Q8 bundle (D34/D35).** The production-validated Q8
+bundle is published at Hugging Face repo `signalNotNoise/trellis2-mlx`,
+revision `c2856a15023b301726720d975f757f2ea4d00e35` (16 files,
+8,106,912,534 bytes including README/LICENSE/NOTICE and a
+`checksums.sha256` covering every other file). Consumers should pin
+that revision and verify digests, as Mesquette's
+`HFBundleDownloader.trellis2Revision` does. DINOv3 is deliberately
+absent from the repo: it is Meta-gated, and each user downloads it
+from `facebook/dinov3-vitl16-pretrain-lvd1689m` with their own
+approved account.
+
 ## Conversion status
 
 Only the sparse decoder requires conversion for M1. The converter accepts FP16

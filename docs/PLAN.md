@@ -419,3 +419,26 @@ microsoft/TRELLIS.2-4B pipeline.json)
   production generation run. Note Mesquette additionally needs its
   MLX3DRuntime pin raised 0.3.0 → 0.5.0 because the provider API
   only exists since 0.5.0.
+- **D35 (2026-12-25) Mesquette integration landed; Q8 bundle
+  published.** Following D34: `v0.1.1` added
+  `TRELLIS2GenerationOptions` (per-request pipeline type and seed via
+  `.custom(...)`); Mesquette was wired additively and left
+  uncommitted (`AppGenerationModel` with the same persisted raw
+  values, `trellisMesh` in the session store, `TrellisSettings` on
+  generation records, pickers and parameter controls on macOS/iOS/
+  visionOS, MCP model selection, AGENTS/knowledge-graph invariants)
+  with its MLX3DRuntime pin at 0.5.0. Build verification passed for
+  macOS and iOS through both `Mesquette.xcodeproj` and
+  `Mesquette-Dev.xcworkspace` (each keeps its own `Package.resolved`;
+  both pin trellis 0.1.1), plus the model-selection/downloader/
+  persistence test classes including a TRELLIS.2 selection test. No
+  in-app generation was run, per D34 scope. The Q8 bundle is
+  published at `signalNotNoise/trellis2-mlx` revision
+  `c2856a15023b301726720d975f757f2ea4d00e35` (16 files,
+  8,106,912,534 bytes; remote `checksums.sha256` verified identical
+  to the prepared bundle), and Mesquette's
+  `HFBundleDownloader.trellis2Revision` pins that commit. DINOv3 is
+  excluded from the repo as decided; Mesquette resolves it per user
+  with `HF_TOKEN`. Still open: in-app production generation proof,
+  a DINOv3 token settings UI beyond the environment variable, and
+  the `1536_cascade` production run.
