@@ -92,9 +92,10 @@ microsoft/TRELLIS.2-4B pipeline.json)
   diagonal) at 54.2% of the weight bytes — see
   `docs/wiki/04-Memory-and-Performance.md`. A controlled Release
   rerun (D32) shows end-to-end Q8 at timing parity, superseding the
-  single-run Debug deficit in D31. Still open:
-  `1024_cascade`/`1536_cascade` production runs, perceptual
-  texture-quality check, and Mesquette integration. (Alex's stated
+  single-run Debug deficit in D31, and `1024_cascade` plus a
+  perceptual texture check are now measured too (D33). Still open:
+  `1536_cascade` production run and Mesquette integration (awaiting
+  provider-placement and bundle-hosting decisions). (Alex's stated
   goal, 2026-12-17: quantize TRELLIS.2 weights so they are not as big
   and can run on MLX.)
 
@@ -382,3 +383,18 @@ microsoft/TRELLIS.2-4B pipeline.json)
   timing parity at pipeline 512 in Release. D31's Debug table stays
   as the historical single-run observation, explicitly superseded
   for timing conclusions by this entry and the wiki rerun section.
+- **D33 (2026-12-23) `1024_cascade` production runs and perceptual
+  texture check.** Default pipeline, Release CLI, same chair/seed/
+  DINOv3, one run per bundle: v1 421.25 s (peak footprint 31.26 GB,
+  4,122,381 verts) vs Q8 395.68 s (32.53 GB, 3,925,146 verts);
+  Chamfer RMS 0.39% of bbox diagonal, signed volume within 11%.
+  Cascade peak footprint (~31–33 GB) is near this 36 GB machine's
+  ceiling in both variants — a deployment constraint independent of
+  quantization. Perceptual check (custom shaded point-splat renders,
+  4 views, both GLB pairs): silhouette IoU 0.970–0.990, overlap PSNR
+  18.9–24.5 dB, full-frame SSIM 0.82–0.91, and visual inspection
+  confirms the same chair including upholstery tufting, with only
+  slight brightness drift (direction differs by pipeline, so it is
+  trajectory divergence, not a Q8 bias). Splat-render limits are
+  recorded in the wiki; `--mode texture` output was not separately
+  rendered. `1536_cascade` remains unrun.

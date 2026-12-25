@@ -209,16 +209,55 @@ The PBR summary factors drift more than the geometry: mean metallic
 0.001 (v1) vs 0.074 (Q8) and mean roughness 0.497 vs 0.581, because
 those single scalars average the whole texture stage's accumulated Q8
 error; treat Q8 texture fidelity as visibly approximate pending a
-perceptual check, which has not been done. Two honest surprises: the
+perceptual check (done later the same day; see the D33 section
+below). Two honest surprises: the
 Q8 end-to-end run was ~23% **slower** in this Debug build (the sparse
 flow alone was faster in Q8; 27 `quantizedMM` calls per decoder conv
 appear to cost more than dense FP16 matmuls here), and peak footprint
 barely moved because end-to-end peak is dominated by production-width
 decoder activations, not weights — max RSS still fell 45%. Neither
 mesh is watertight after hole filling at these settings, matching
-full-precision behavior rather than a quantization defect. The
-`1024_cascade` (default) and `1536_cascade` pipelines have not been
-run at production weights yet.
+full-precision behavior rather than a quantization defect. Cascade
+and perceptual results follow below; `1536_cascade` has not been run
+at production weights yet.
+
+### Production `1024_cascade` and perceptual texture check (2026-12-23, D33)
+
+The default pipeline was run once per bundle (Release CLI, same
+chair cutout, seed, and DINOv3; sequential, full precision first, no
+thermal warnings recorded):
+
+| Bundle | Wall time | Peak footprint | Max RSS | GLB bytes | Vertices / faces |
+| --- | --- | --- | --- | --- | --- |
+| v1 full precision | 421.25 s | 31,255,040,176 B | 3,708,059,648 B | 269,902,872 | 4,122,381 / 8,750,536 |
+| v2 Q8 g64 | 395.68 s | 32,533,531,528 B | 2,875,097,088 B | 257,276,304 | 3,925,146 / 8,355,772 |
+
+Q8 finished ~6% faster despite running second, consistent with the
+D32 parity finding; treat the margin as noise at n=1. Geometry:
+Chamfer RMS 0.00522 (0.39% of the 1.333 diagonal), Hausdorff 0.0182,
+signed volume −0.01592 vs −0.01772 (11% — volume amplifies small
+thickness differences that Chamfer barely registers), area −7.9%.
+**Memory warning:** cascade peak footprint is ~31–33 GB on this
+36 GB machine in both variants, so `1024_cascade` is near the
+ceiling of a 36 GB configuration regardless of quantization; max RSS
+still favors Q8 (2.88 vs 3.71 GB).
+
+Perceptual check: both GLB pairs (`512` and cascade) were rendered
+as shaded vertex point-splats from four orthographic views (a custom
+NumPy splat renderer; no triangle rasterizer is available in this
+environment, and single-pixel splat speckle depresses PSNR/SSIM for
+both sides equally). Silhouette IoU per view: 0.970–0.990 (512) and
+0.972–0.988 (cascade); overlap PSNR 19.5–24.5 dB (512) and
+18.9–21.8 dB (cascade); full-frame SSIM 0.82–0.91. Visual
+inspection of the sheets shows the same chair in all views —
+including the upholstery tufting and turned legs — with no missing
+or deformed parts; the visible difference is a slight overall
+brightness/color drift (cascade Q8 renders warmer/brighter, 512 Q8
+slightly darker, matching the PBR mean drift above), i.e. texture
+trajectory divergence rather than a systematic quantization bias.
+That closes the "perceptual check" gap at the vertex-color level;
+the baked-texture (`--mode texture`) render path, which samples the
+same attribute field, was not separately rendered.
 
 ### Controlled rerun: the Debug Q8 slowdown does not reproduce (2026-12-23, D32)
 

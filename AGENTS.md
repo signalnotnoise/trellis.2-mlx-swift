@@ -29,8 +29,9 @@ formatVersion 2, `QuantizedCheckpoint`, scopes `transformer_blocks` /
 implemented and tested on synthetic/reduced fixtures, and production
 weights are measured end to end at pipeline `512` (Q8 bundle is 54.2%
 of full-precision bytes and its GLB geometry matches within 0.45%
-Chamfer RMS — see `docs/wiki/04-Memory-and-Performance.md`).
-`1024_cascade` production runs remain. See
+Chamfer RMS — see `docs/wiki/04-Memory-and-Performance.md`), as are
+`1024_cascade` runs and a perceptual texture check.
+`1536_cascade` and Mesquette integration remain. See
 `docs/PLAN.md` for M1–M4.
 
 Non-goals (the fence — see `docs/PLAN.md`): no training, no CUDA, no
