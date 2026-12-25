@@ -220,6 +220,32 @@ full-precision behavior rather than a quantization defect. The
 `1024_cascade` (default) and `1536_cascade` pipelines have not been
 run at production weights yet.
 
+### Controlled rerun: the Debug Q8 slowdown does not reproduce (2026-12-23, D32)
+
+The table above is a single back-to-back Debug observation, so the
+~23% Q8 deficit was re-measured under controlled conditions: Release
+CLI, interleaved order (v1, Q8, v1, Q8), same bundles, image, seed,
+and pipeline, load average and `pmset -g therm` logged per run (no
+thermal or performance warnings recorded; load averages 1.8–5.1 from
+background session processes, so the machine was not idle in either
+session). Results: v1 95.69 s / 91.13 s (mean 93.41 s), Q8 89.99 s /
+93.50 s (mean 91.75 s) — the ranges overlap, so **end-to-end Q8 is at
+parity in Release** (mean 1.8% faster, not significant at n=2). An
+isolated production shape-decoder run (real 10,324-coordinate grid,
+fixed synthetic features, interleaved ×2 each) agrees: FP16 mean
+12.53 s vs Q8 mean 12.59 s, again overlapping ranges, with max RSS
+~38% lower for Q8. All four Release GLBs are byte-identical to their
+Debug counterparts per bundle, so only timing methodology differed.
+Reading both sessions together: the Debug gap was measurement
+conditions, not an inherent quantized-conv cost — Debug host-side
+per-op overhead penalizes the 27-dispatch quantized conv path
+disproportionately (Release sped Q8 up 2.07× vs full precision's
+1.65×), and any thermal/background share from the original
+back-to-back runs is unknowable after the fact. Q8's durable wins
+remain disk bytes (54.2%) and max RSS (−45% end to end); peak
+footprint stays activation-dominated (~21.9 GB v1 vs ~21.2 GB Q8)
+in both configurations.
+
 Stage boundaries now also call `Memory.clearCache()` after each model
 scope releases (`SparseStructureStage`, `ShapeSLatStage`,
 `TextureSLatStage`), returning MLX's cached buffers to the system

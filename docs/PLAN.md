@@ -90,11 +90,13 @@ microsoft/TRELLIS.2-4B pipeline.json)
   and full `--generate` runs at pipeline `512` from v1 and Q8 bundles
   produce geometrically matching GLBs (Chamfer RMS 0.45% of bbox
   diagonal) at 54.2% of the weight bytes — see
-  `docs/wiki/04-Memory-and-Performance.md`. Still open:
-  `1024_cascade`/`1536_cascade` production runs, Release-build
-  benchmarks, perceptual texture-quality check, and Mesquette
-  integration. (Alex's stated goal, 2026-12-17: quantize TRELLIS.2
-  weights so they are not as big and can run on MLX.)
+  `docs/wiki/04-Memory-and-Performance.md`. A controlled Release
+  rerun (D32) shows end-to-end Q8 at timing parity, superseding the
+  single-run Debug deficit in D31. Still open:
+  `1024_cascade`/`1536_cascade` production runs, perceptual
+  texture-quality check, and Mesquette integration. (Alex's stated
+  goal, 2026-12-17: quantize TRELLIS.2 weights so they are not as big
+  and can run on MLX.)
 
 ## 5. Decision log
 
@@ -366,3 +368,17 @@ microsoft/TRELLIS.2-4B pipeline.json)
   time. `1024_cascade`/`1536_cascade` production runs and
   Release-build benchmarks remain open. Full table in
   `docs/wiki/04-Memory-and-Performance.md`.
+- **D32 (2026-12-23) The D31 Debug Q8 slowdown was measurement
+  conditions; Release Q8 is at parity.** Controlled rerun of the D31
+  comparison (Release CLI, interleaved v1/Q8/v1/Q8, same bundles,
+  image, seed, and `512` pipeline; load average and thermal state
+  logged, no thermal warnings): v1 mean 93.41 s vs Q8 mean 91.75 s
+  with overlapping ranges, and an isolated production shape-decoder
+  run agrees (FP16 mean 12.53 s vs Q8 12.59 s). Release GLBs are
+  byte-identical to the Debug GLBs per bundle. Conclusion: Debug
+  host per-op overhead on the 27-dispatch quantized conv path (plus
+  any unknowable single-run machine share) explained the deficit;
+  Q8's proven wins are disk bytes (54.2%) and max RSS (−45%), with
+  timing parity at pipeline 512 in Release. D31's Debug table stays
+  as the historical single-run observation, explicitly superseded
+  for timing conclusions by this entry and the wiki rerun section.
