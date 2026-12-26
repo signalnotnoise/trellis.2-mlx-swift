@@ -23,8 +23,9 @@ final class QuantizedDecoderTests: XCTestCase {
     private func deterministicFP16Weights(for model: SparseUnetVaeDecoder) -> [String: MLXArray] {
         var weights: [String: MLXArray] = [:]
         for (key, value) in model.parameters().flattened() {
-            let data = (0..<value.size).map { index in
-                Float(((index * 17 + key.count * 13) % 41) - 20) / 64
+            let data: [Float] = (0..<value.size).map { (index: Int) -> Float in
+                let v: Int = ((index * 17 + key.count * 13) % 41) - 20
+                return Float(v) / 64.0
             }
             weights[model.sourceKey(key)] = MLXArray(data, value.shape).asType(.float16)
         }
@@ -151,15 +152,20 @@ final class QuantizedDecoderTests: XCTestCase {
             SparseCoordinate(batch: 0, x: 3, y: 3, z: 3),
         ]
         let map = SparseConv3d.NeighborMap(coordinates: coords)
-        let featureValues = (0..<(coords.count * 64)).map { index in
-            Float(((index * 11 + 7) % 29) - 14) / 16
+        let featureValues: [Float] = (0..<(coords.count * 64)).map { (index: Int) -> Float in
+            let v: Int = ((index * 11 + 7) % 29) - 14
+            return Float(v) / 16.0
         }
         let features = MLXArray(featureValues, [coords.count, 64]).asType(.float16)
         let weightValues: [Float] = (0..<(64 * 27 * 64)).map { (index: Int) -> Float in
-            Float(((index * 17 + 39) % 41) - 20) / 64
+            let v: Int = ((index * 17 + 39) % 41) - 20
+            return Float(v) / 64.0
         }
         let weight = MLXArray(weightValues, [64, 3, 3, 3, 64]).asType(.float16)
-        let biasValues = (0..<64).map { index in Float((index * 7) % 11 - 5) / 16 }
+        let biasValues: [Float] = (0..<64).map { (index: Int) -> Float in
+            let v: Int = ((index * 7) % 11) - 5
+            return Float(v) / 16.0
+        }
         let bias = MLXArray(biasValues, [64]).asType(.float16)
 
         for spec in [QuantizationSpec.q8, .q4] {
@@ -216,8 +222,9 @@ final class QuantizedDecoderTests: XCTestCase {
             SparseCoordinate(batch: 0, x: 1, y: 0, z: 0),
             SparseCoordinate(batch: 0, x: 0, y: 1, z: 1),
         ]
-        let featureValues = (0..<(coords.count * 32)).map { index in
-            Float(((index * 5 + 3) % 13) - 6) / 8
+        let featureValues: [Float] = (0..<(coords.count * 32)).map { (index: Int) -> Float in
+            let v: Int = ((index * 5 + 3) % 13) - 6
+            return Float(v) / 8.0
         }
         let features = MLXArray(featureValues, [coords.count, 32])
         let guide = MLXArray(
@@ -312,8 +319,14 @@ final class QuantizedDecoderTests: XCTestCase {
             SparseCoordinate(batch: 0, x: 1, y: 1, z: 1),
             SparseCoordinate(batch: 0, x: 2, y: 1, z: 1),
         ]
-        let row0: [Float] = (0..<32).map { Float($0 % 9 - 4) / 4 }
-        let row1: [Float] = (0..<32).map { Float(($0 * 3) % 9 - 4) / 4 }
+        let row0: [Float] = (0..<32).map { (i: Int) -> Float in
+            let v: Int = (i % 9) - 4
+            return Float(v) / 4.0
+        }
+        let row1: [Float] = (0..<32).map { (i: Int) -> Float in
+            let v: Int = ((i * 3) % 9) - 4
+            return Float(v) / 4.0
+        }
         let shapeSLat = SparseTensor(coordinates: coords, features: [row0, row1])
         let texSLat = SparseTensor(coordinates: coords, features: [row1, row0])
 
@@ -349,7 +362,11 @@ final class QuantizedDecoderTests: XCTestCase {
         try save(arrays: q8Weights, metadata: goodMeta, url: q8URL)
         try model.load(from: q8URL)
         let coords = [SparseCoordinate(batch: 0, x: 1, y: 2, z: 3)]
-        let features = MLXArray((0..<32).map { Float($0 % 5 - 2) / 4 }, [1, 32])
+        let featureValues: [Float] = (0..<32).map { (i: Int) -> Float in
+            let v: Int = (i % 5) - 2
+            return Float(v) / 4.0
+        }
+        let features = MLXArray(featureValues, [1, 32])
         let upsampled = try model.upsample(coordinates: coords, features: features, upsampleTimes: 1)
         XCTAssertFalse(upsampled.isEmpty)
         XCTAssertTrue(upsampled.allSatisfy { (2...3).contains($0.x) && (4...5).contains($0.y) && (6...7).contains($0.z) })

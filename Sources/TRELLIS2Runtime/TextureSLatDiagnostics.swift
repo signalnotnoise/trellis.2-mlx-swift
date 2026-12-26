@@ -205,13 +205,18 @@ package enum TextureSLatDiagnostics {
         let faceCount = facesArray.shape[0]
         let voxelCount = coordsArray.shape[0]
         let rawCoords = coordsArray.asArray(Int32.self)
-        let coords = (0..<voxelCount).map { i in
-            SparseCoordinate(batch: rawCoords[4 * i], x: rawCoords[4 * i + 1],
-                             y: rawCoords[4 * i + 2], z: rawCoords[4 * i + 3])
+        let coords: [SparseCoordinate] = (0..<voxelCount).map { (i: Int) -> SparseCoordinate in
+            let base: Int = 4 * i
+            let batch: Int32 = rawCoords[base]
+            let x: Int32 = rawCoords[base + 1]
+            let y: Int32 = rawCoords[base + 2]
+            let z: Int32 = rawCoords[base + 3]
+            return SparseCoordinate(batch: batch, x: x, y: y, z: z)
         }
         let rawFaces = facesArray.asArray(Int32.self)
-        let faces = (0..<faceCount).map { i in
-            [rawFaces[3 * i], rawFaces[3 * i + 1], rawFaces[3 * i + 2]]
+        let faces: [[Int32]] = (0..<faceCount).map { (i: Int) -> [Int32] in
+            let base: Int = 3 * i
+            return [rawFaces[base], rawFaces[base + 1], rawFaces[base + 2]]
         }
         let mesh = MeshWithVoxel(
             vertices: rows(from: verticesArray, count: vertexCount, channels: 3),
@@ -231,8 +236,9 @@ package enum TextureSLatDiagnostics {
         count: Int
     ) throws -> [SparseCoordinate] {
         let raw = array.asArray(Int32.self)
-        let list = (0..<count).map { i in
-            SparseCoordinate(batch: raw[4 * i], x: raw[4 * i + 1], y: raw[4 * i + 2], z: raw[4 * i + 3])
+        let list: [SparseCoordinate] = (0..<count).map { (i: Int) -> SparseCoordinate in
+            let base: Int = 4 * i
+            return SparseCoordinate(batch: raw[base], x: raw[base + 1], y: raw[base + 2], z: raw[base + 3])
         }
         guard list.allSatisfy({ $0.batch == 0 }), SparseTensor.isCanonical(list) else {
             throw TRELLIS2Error.invalidConfiguration(

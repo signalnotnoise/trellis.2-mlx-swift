@@ -11,7 +11,10 @@ final class SLatFlowModelTests: XCTestCase {
     ) throws -> [String: MLXArray] {
         var weights: [String: MLXArray] = [:]
         for (key, value) in model.parameters().flattened() {
-            let data = (0..<value.size).map { Float(($0 * 7 + key.count) % 23 - 11) / 32 }
+            let data: [Float] = (0..<value.size).map { (i: Int) -> Float in
+                let v: Int = ((i * 7 + key.count) % 23) - 11
+                return Float(v) / 32.0
+            }
             weights[Flow.sourceKey(key)] = MLXArray(data, value.shape).asType(.bfloat16)
         }
         try save(arrays: weights, url: url)
@@ -89,7 +92,10 @@ final class SLatFlowModelTests: XCTestCase {
             SparseCoordinate(batch: 0, x: 15, y: 8, z: 2),
             SparseCoordinate(batch: 0, x: 31, y: 17, z: 29),
         ]
-        let noiseValues: [Float] = (0..<20).map { Float(($0 * 5 + 3) % 13 - 6) / 4 }
+        let noiseValues: [Float] = (0..<20).map { (i: Int) -> Float in
+            let v: Int = ((i * 5 + 3) % 13) - 6
+            return Float(v) / 4.0
+        }
         let noise = MLXArray(noiseValues, [1, 5, 4])
         let context = MLXArray([Float(1), 2, 3, 4, -1, 0, 1, 2], [1, 2, 4])
         var p = SamplerParameters.shapeSLat
@@ -129,12 +135,21 @@ final class SLatFlowModelTests: XCTestCase {
             SparseCoordinate(batch: 0, x: 15, y: 8, z: 2),
             SparseCoordinate(batch: 0, x: 31, y: 17, z: 29),
         ]
-        let noiseValues: [Float] = (0..<20).map { Float($0 % 7 - 3) / 4 }
+        let noiseValues: [Float] = (0..<20).map { (i: Int) -> Float in
+            let v: Int = (i % 7) - 3
+            return Float(v) / 4.0
+        }
         let noise = MLXArray(noiseValues, [1, 5, 4])
         let context = MLXArray([Float(1), 2, 3, 4, -1, 0, 1, 2], [1, 2, 4])
-        let concatAValues: [Float] = (0..<20).map { Float($0 % 5) / 4 }
+        let concatAValues: [Float] = (0..<20).map { (i: Int) -> Float in
+            let v: Int = i % 5
+            return Float(v) / 4.0
+        }
         let concatA = MLXArray(concatAValues, [1, 5, 4])
-        let concatBValues: [Float] = (0..<20).map { Float(($0 + 2) % 5) / 4 - 0.5 }
+        let concatBValues: [Float] = (0..<20).map { (i: Int) -> Float in
+            let v: Int = (i + 2) % 5
+            return Float(v) / 4.0 - 0.5
+        }
         let concatB = MLXArray(concatBValues, [1, 5, 4])
         var p = SamplerParameters.texSLat
         p.steps = 2
