@@ -3,6 +3,7 @@
 .swiftpm/
 DerivedData/
 .derivedData/
+.trellis2-ci/
 *.xcresult
 *.xcworkspace
 xcuserdata/

@@ -14,7 +14,9 @@ xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPack
 
 ## CI
 
-`.github/workflows/ci.yml` has two jobs:
+`.github/workflows/ci.yml` has two default GitHub-hosted jobs plus one
+optional self-hosted Mac Studio job (matching the HybridMetal / SpatialRig
+dual-lane pattern):
 
 - **macos** — GitHub-hosted `macos-26`, Xcode 26.5 selected explicitly,
   Metal toolchain ensured, `xcodebuild build` for `TRELLIS2CLI` and
@@ -28,6 +30,23 @@ xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPack
   FLiToRuntime.
 - **docs** — Ubuntu: installs numpy and safetensors and runs
   `python3 -m unittest scripts/test_convert_weights.py`.
+- **self-hosted** — optional `[self-hosted, macOS, mac-studio]` lane
+  running under `environment: mac-studio`. It executes the same
+  `TRELLIS2CLI` build, `TRELLIS2-Package` test, and
+  `TRELLIS2Integration-Package` provider test via `xcodebuild`, with
+  per-run scratch isolation (`derived`, `provider-derived`,
+  `source-packages`, `provider-source-packages`, `package-cache`,
+  `tmp`, `module-cache`) managed by `.github/scripts/ci-workspace.sh`
+  under `.trellis2-ci/${TRELLIS2_RUN_SCOPE}`. Cleanup runs `if: always()`
+  and removes the scratch directory plus checkout-local `.build`,
+  `.swiftpm`, `Package.resolved`, and `Integrations/MLX3D/Package.resolved`.
+  To activate it, register a repo-level runner labeled
+  `[self-hosted, macOS, mac-studio]` on
+  `signalnotnoise/trellis.2-mlx-swift`, configure required-reviewer and
+  branch-policy protection on the `mac-studio` GitHub Environment, and
+  set repository variable `ENABLE_STUDIO_CI=true`. Fork PRs and
+  `dependabot[bot]` PRs are excluded and `pull_request_target` is never
+  used.
 
 CI is the compiler of record. Local Xcode runs also exercise Metal.
 
