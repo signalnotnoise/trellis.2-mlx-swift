@@ -290,3 +290,28 @@ scope releases (`SparseStructureStage`, `ShapeSLatStage`,
 `TextureSLatStage`), returning MLX's cached buffers to the system
 before the next checkpoint loads. This trades allocator reuse for a
 lower resident peak across the eight-checkpoint pipeline.
+
+### Post-decode tail pass (2026-12-26, D38)
+
+Fixture benchmarks (committed as scale-guard tests) for the host
+segments that run between the last decoder stage and the returned
+mesh, before → after:
+
+| Segment (fixture) | Debug | Release |
+|---|---|---|
+| `NeighborMap` build, 238k sorted coords | 1.07 s → 0.95 s | 0.222 s → 0.027 s (merge join) |
+| `NeighborMap` build, 238k coords reversed (packed-tier proxy order, same shell fixture) | — → 0.92 s | 0.222 s → 0.102 s (packed keys) |
+| `NeighborMap` build, 314k genuine `upsample` output (parent-major order; no pre-change run on this fixture) | 1.31 s | 0.178 s (packed keys) |
+| `fillHoles`, 636k faces | 0.875 s → 0.480 s | 0.143 s → 0.148 s (one dict, not two) |
+| Dual-grid extract, 111k coords / 636k faces | 0.276 s → 0.274 s | 0.052 s → 0.053 s |
+| Attribute row packing, 2M × 6 | 0.437 s → 0.406 s | 0.037 s baseline |
+| Provider convert, 97k verts (incl. sampling + `validatePBR`) | 0.84 s total, `validatePBR` 0.077 s | 0.038 s total, `validatePBR` 0.0004 s |
+
+Standing guidance from these numbers: in Release the whole host
+tail is single-digit seconds at 18M-triangle scale and neighbor
+maps are ~0.1–0.4 µs/coord, so do not retain stage maps across
+decoders or cache cross-attention KV without in-app stage timing
+showing a larger share — both trade peak memory (the binding
+constraint at cascade resolutions) for unproven time. Debug builds
+pay ~20–30× in this code; treat Debug generation timings as
+indicative only (D32 standing rule).

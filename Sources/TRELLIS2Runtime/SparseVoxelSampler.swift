@@ -37,6 +37,45 @@ public enum SparseVoxelSampler {
         mode: Mode = .trilinear,
         channelCount: Int? = nil
     ) throws -> [[Float]] {
+        let flat = try sampleFlat(
+            points: points,
+            origin: origin,
+            voxelSize: voxelSize,
+            gridShape: gridShape,
+            coords: coords,
+            attrs: attrs,
+            mode: mode,
+            channelCount: channelCount
+        )
+        if points.isEmpty {
+            return []
+        }
+        let channels = flat.count / points.count
+        return (0..<points.count).map { index in
+            Array(flat[(index * channels)..<((index + 1) * channels)])
+        }
+    }
+
+    /// Flat variant of ``sample(points:origin:voxelSize:gridShape:coords:attrs:mode:channelCount:)``
+    /// returning one packed `[L * C]` buffer instead of per-point row arrays.
+    ///
+    /// Values, ordering, validation, and interpolation math are identical to
+    /// ``sample(points:origin:voxelSize:gridShape:coords:attrs:mode:channelCount:)``;
+    /// this form exists so callers sampling millions of vertices pay for one
+    /// exact-size allocation instead of one array per query point.
+    /// - Returns: Packed sampled attributes, `C` consecutive values per query point.
+    /// - Throws: ``TRELLIS2Error/invalidConfiguration(reason:)`` under the same
+    ///   conditions as ``sample(points:origin:voxelSize:gridShape:coords:attrs:mode:channelCount:)``.
+    public static func sampleFlat(
+        points: [[Float]],
+        origin: [Float],
+        voxelSize: Float,
+        gridShape: [Int],
+        coords: [SparseCoordinate],
+        attrs: [[Float]],
+        mode: Mode = .trilinear,
+        channelCount: Int? = nil
+    ) throws -> [Float] {
         guard origin.count == 3, origin.allSatisfy(\.isFinite) else {
             throw TRELLIS2Error.invalidConfiguration(reason: "voxel sampler origin must have 3 finite elements")
         }
@@ -98,7 +137,7 @@ public enum SparseVoxelSampler {
 
         let zeroRow = Array(repeating: Float(0), count: channels)
         if coords.isEmpty {
-            return Array(repeating: zeroRow, count: points.count)
+            return Array(repeating: Float(0), count: points.count * channels)
         }
 
         let width = Int32(gridShape[0])
@@ -109,8 +148,8 @@ public enum SparseVoxelSampler {
         let originY = Double(origin[1])
         let originZ = Double(origin[2])
 
-        var results: [[Float]] = []
-        results.reserveCapacity(points.count)
+        var results: [Float] = []
+        results.reserveCapacity(points.count * channels)
         switch mode {
         case .nearest:
             for point in points {
@@ -118,7 +157,7 @@ public enum SparseVoxelSampler {
                 let qy = (Double(point[1]) - originY) * invVoxelSize
                 let qz = (Double(point[2]) - originZ) * invVoxelSize
                 guard qx >= 0, qy >= 0, qz >= 0 else {
-                    results.append(zeroRow)
+                    results.append(contentsOf: zeroRow)
                     continue
                 }
                 let x = Int32(qx)
@@ -126,10 +165,10 @@ public enum SparseVoxelSampler {
                 let z = Int32(qz)
                 guard x < width, y < height, z < depth,
                       let index = lookup[SparseCoordinate(batch: 0, x: x, y: y, z: z)] else {
-                    results.append(zeroRow)
+                    results.append(contentsOf: zeroRow)
                     continue
                 }
-                results.append(attrs[index])
+                results.append(contentsOf: attrs[index])
             }
         case .trilinear:
             var acc = Array(repeating: Double(0), count: channels)
@@ -161,7 +200,9 @@ public enum SparseVoxelSampler {
                     }
                 }
                 let denominator = max(weightSum, 1e-12)
-                results.append(acc.map { Float($0 / denominator) })
+                for c in 0..<channels {
+                    results.append(Float(acc[c] / denominator))
+                }
             }
         }
         return results
@@ -203,5 +244,38 @@ extension MeshWithVoxel {
         mode: SparseVoxelSampler.Mode = .trilinear
     ) throws -> [[Float]] {
         try queryAttributes(at: vertices, mode: mode)
+    }
+
+    /// Flat variant of ``queryAttributes(at:mode:)`` returning one packed
+    /// `[points.count * channels]` buffer (see ``SparseVoxelSampler/sampleFlat``).
+    /// - Throws: ``TRELLIS2Error/invalidConfiguration(reason:)`` under the same
+    ///   conditions as ``queryAttributes(at:mode:)``.
+    public func queryAttributesFlat(
+        at points: [[Float]],
+        mode: SparseVoxelSampler.Mode = .trilinear
+    ) throws -> [Float] {
+        guard voxelShape.count == 5, voxelShape[1] > 0 else {
+            throw TRELLIS2Error.invalidConfiguration(
+                reason: "voxelShape must have 5 dimensions [batch, channels, depth, height, width]"
+            )
+        }
+        return try SparseVoxelSampler.sampleFlat(
+            points: points,
+            origin: origin,
+            voxelSize: voxelSize,
+            gridShape: Array(voxelShape[2..<5]),
+            coords: coords,
+            attrs: attrs,
+            mode: mode,
+            channelCount: voxelShape[1]
+        )
+    }
+
+    /// Flat variant of ``queryVertexAttributes(mode:)`` returning one packed
+    /// `[vertices.count * channels]` buffer.
+    public func queryVertexAttributesFlat(
+        mode: SparseVoxelSampler.Mode = .trilinear
+    ) throws -> [Float] {
+        try queryAttributesFlat(at: vertices, mode: mode)
     }
 }

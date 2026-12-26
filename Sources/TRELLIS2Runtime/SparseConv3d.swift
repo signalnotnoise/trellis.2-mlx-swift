@@ -39,11 +39,60 @@ final class SparseConv3d: Module {
                 offsets = []
                 return
             }
-            var lookup: [SparseCoordinate: Int32] = [:]
-            lookup.reserveCapacity(coordinates.count)
-            for (index, coordinate) in coordinates.enumerated() {
-                if lookup[coordinate] == nil {
-                    lookup[coordinate] = Int32(index)
+            // Canonical lexicographically sorted coordinates (the initial
+            // decoder stage, straight from `SparseTensor`) admit an O(N)
+            // merge join per offset: both the destination sequence and its
+            // shifted copy are sorted, so one advancing source pointer
+            // finds every active neighbor without hashing. Later decoder
+            // stages are NOT sorted — channel-to-spatial upsampling emits
+            // parent-major subindex order — and take the packed-key or
+            // struct-keyed dictionary paths below. All paths resolve
+            // duplicate coordinates to their first index.
+            var isSorted = true
+            for index in 1..<coordinates.count where coordinates[index] < coordinates[index - 1] {
+                isSorted = false
+                break
+            }
+            // Unsorted coordinates in the production grid range (the shape
+            // after channel-to-spatial upsampling, whose parent-major
+            // subindex order is not lexicographic) use a packed `UInt64`
+            // key dictionary; anything else keeps the struct-keyed path.
+            func packedKey(batch: Int64, x: Int64, y: Int64, z: Int64) -> UInt64? {
+                guard (0..<64).contains(batch),
+                      (0..<2048).contains(x), (0..<2048).contains(y), (0..<2048).contains(z) else {
+                    return nil
+                }
+                return (UInt64(batch) << 33) | (UInt64(x) << 22) | (UInt64(y) << 11) | UInt64(z)
+            }
+            var lookup: [SparseCoordinate: Int32]? = nil
+            var packedLookup: [UInt64: Int32]? = nil
+            if !isSorted {
+                var packed: [UInt64: Int32] = [:]
+                packed.reserveCapacity(coordinates.count)
+                var allPackable = true
+                for (index, coordinate) in coordinates.enumerated() {
+                    guard let key = packedKey(
+                        batch: Int64(coordinate.batch), x: Int64(coordinate.x),
+                        y: Int64(coordinate.y), z: Int64(coordinate.z)
+                    ) else {
+                        allPackable = false
+                        break
+                    }
+                    if packed[key] == nil {
+                        packed[key] = Int32(index)
+                    }
+                }
+                if allPackable {
+                    packedLookup = packed
+                } else {
+                    var dictionary: [SparseCoordinate: Int32] = [:]
+                    dictionary.reserveCapacity(coordinates.count)
+                    for (index, coordinate) in coordinates.enumerated() {
+                        if dictionary[coordinate] == nil {
+                            dictionary[coordinate] = Int32(index)
+                        }
+                    }
+                    lookup = dictionary
                 }
             }
             var built: [Offset] = []
@@ -55,16 +104,50 @@ final class SparseConv3d: Module {
                         if kernelIndex == 13 { continue }
                         var sources: [Int32] = []
                         var destinations: [Int32] = []
-                        for (destination, coordinate) in coordinates.enumerated() {
-                            let neighbor = SparseCoordinate(
-                                batch: coordinate.batch,
-                                x: coordinate.x + dx,
-                                y: coordinate.y + dy,
-                                z: coordinate.z + dz
-                            )
-                            if let source = lookup[neighbor] {
+                        if let packedLookup {
+                            for (destination, coordinate) in coordinates.enumerated() {
+                                // Out-of-range neighbors cannot match any stored
+                                // (in-range) coordinate, so they are plain misses.
+                                guard let key = packedKey(
+                                    batch: Int64(coordinate.batch),
+                                    x: Int64(coordinate.x) + Int64(dx),
+                                    y: Int64(coordinate.y) + Int64(dy),
+                                    z: Int64(coordinate.z) + Int64(dz)
+                                ), let source = packedLookup[key] else {
+                                    continue
+                                }
                                 sources.append(source)
                                 destinations.append(Int32(destination))
+                            }
+                        } else if let lookup {
+                            for (destination, coordinate) in coordinates.enumerated() {
+                                let neighbor = SparseCoordinate(
+                                    batch: coordinate.batch,
+                                    x: coordinate.x + dx,
+                                    y: coordinate.y + dy,
+                                    z: coordinate.z + dz
+                                )
+                                if let source = lookup[neighbor] {
+                                    sources.append(source)
+                                    destinations.append(Int32(destination))
+                                }
+                            }
+                        } else {
+                            var source = 0
+                            for (destination, coordinate) in coordinates.enumerated() {
+                                let neighbor = SparseCoordinate(
+                                    batch: coordinate.batch,
+                                    x: coordinate.x + dx,
+                                    y: coordinate.y + dy,
+                                    z: coordinate.z + dz
+                                )
+                                while source < coordinates.count, coordinates[source] < neighbor {
+                                    source += 1
+                                }
+                                if source < coordinates.count, coordinates[source] == neighbor {
+                                    sources.append(Int32(source))
+                                    destinations.append(Int32(destination))
+                                }
                             }
                         }
                         if !sources.isEmpty {

@@ -40,7 +40,7 @@ let package = Package(
         .package(url: "https://github.com/signalnotnoise/flito-mlx-swift.git",
                  .upToNextMinor(from: "0.1.1")),
         .package(url: "https://github.com/signalnotnoise/mlx-3d-runtime-swift.git",
-                 .upToNextMinor(from: "0.5.0")),
+                 .upToNextMinor(from: "0.6.0")),
     ],
     targets: [
         .target(

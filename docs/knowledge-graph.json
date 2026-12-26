@@ -381,7 +381,8 @@
    ],
    "dependsOn": [
     "runtime-facade",
-    "mesh"
+    "mesh",
+    "sparse-voxel-sampler"
    ],
    "usedBy": [
     "ci",
@@ -697,7 +698,8 @@
    ],
    "usedBy": [
     "swift-tests",
-    "glb-exporter"
+    "glb-exporter",
+    "mlx3d-provider"
    ]
   },
   {

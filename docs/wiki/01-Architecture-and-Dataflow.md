@@ -182,7 +182,7 @@ vectors from upstream `pipeline.json` (`SLatNormalization.shape` /
 
 Depend on this package's `TRELLIS2Provider` product (root
 `Package.swift`, since D34). Import the adapter and MLX3DRuntime in a
-host that uses the 0.5.x provider API. The nested
+host that uses the 0.6.x provider API. The nested
 `Integrations/MLX3D` package is now only the provider test harness.
 
 ```swift
@@ -207,5 +207,23 @@ MLX3DImageInput.decoded() supplies the first raw frame. Pass an upright
 CGImage for oriented photos.
 
 The adapter packs XYZ positions and triangle indices in source order
-and uses the shared mesh topology check. It omits colors because PBR
-rows belong to voxels. Preserve MeshWithVoxel for future PBR export.
+and uses the shared mesh topology check. Positions stay in TRELLIS.2's
+native Z-up space, matching the shared runtime's stored-mesh contract
+(generator coordinates; Y-up conversion happens only at export), so
+the provider never rotates geometry.
+
+Since D36 the adapter also carries PBR data: per-voxel attributes are
+sampled trilinearly at the native vertices (flat bounded sampler, the
+same values `GLBExporter` reads), base color is stored once as packed
+sRGB `Mesh.vertexColors`, and metallic/roughness/opacity attach as
+linear per-vertex `MeshPBR` channels under one `.blend` material,
+validated with `Mesh.validatePBR()`. Meshes without voxel attributes
+stay geometry-only. Full PBR (textured) export still goes through
+`MeshWithVoxel` and `GLBExporter`, or the shared runtime's USDZ writer
+from the converted `Mesh`.
+
+Runtime generation emits ordered `TRELLIS2GenerationProgress` stage
+ticks (`conditioning` → `sparse-structure` → `sparse-decode` →
+`shape` → optional `cascade-upsample`/`cascade-shape` → `texture` →
+`shape-decode` → `mesh-extraction` → `texture-decode`), which the
+adapter forwards verbatim to the session progress handler.

@@ -442,3 +442,120 @@ microsoft/TRELLIS.2-4B pipeline.json)
   with `HF_TOKEN`. Still open: in-app production generation proof,
   a DINOv3 token settings UI beyond the environment variable, and
   the `1536_cascade` production run.
+- **D36 (2026-12-25) Provider PBR color, per-stage progress, and the
+  axis-boundary verdict (from the Mesquette Train test).** The first
+  in-app generation (Q8 `1024_cascade` seed 0, 831.61 s, 15,724,552
+  triangles) produced a white locomotive apparently lying on its
+  side with progress stuck at 2%. All three symptoms were verified
+  against code. (1) Color: `TRELLIS2Provider.geometry` dropped PBR
+  attributes under the mistaken assumption that per-voxel rows
+  cannot become vertex colors. It now samples attributes
+  trilinearly at native vertices through a new flat sampler
+  (`SparseVoxelSampler.sampleFlat`, one packed buffer, 12 floats
+  per vertex peak extra) and emits packed sRGB `vertexColors` plus
+  linear metallic/roughness/opacity as `MeshPBR` (single `.blend`
+  material, `validatePBR()`), integrating against the shared-PBR
+  API in the local mlx-3d-runtime checkout; meshes without
+  attributes keep the geometry-only fallback. (2) Axes: converting
+  positions in the provider would be wrong. The shared runtime's
+  documented contract stores meshes in generator coordinates
+  (Shap-E/TripoSR/TRELLIS.2 all Z-up) and converts to Y-up only at
+  export; converting here would double-convert on export and break
+  Z-up consumers such as HybridMetal. Provider positions therefore
+  stay native Z-up (locked by test); upright SceneKit display is a
+  Mesquette-side gap shared by all Z-up MLX3D meshes. (3) Progress:
+  the runtime emitted none and Mesquette drops at floor 0 for
+  unknown phases, hence 2%. Runtime now emits ordered
+  `TRELLIS2GenerationProgress` ticks (conditioning,
+  sparse-structure, sparse-decode, shape, cascade-upsample,
+  cascade-shape, texture, shape-decode, mesh-extraction,
+  texture-decode; start at 0 and completion tick per phase, Euler
+  steps for flows, U-Net stages for decoders), forwarded verbatim
+  by the provider; Mesquette maps them to labels/weights/spans and
+  MCP status reads the same `model.progress`. Cancellation during
+  sampling is test-covered at runtime level. This change set is
+  **uncommitted and compiles against the local mlx-3d-runtime
+  checkout** (temporary path dependency in `Package.swift`, marked
+  `TEMP-LOCAL-PBR`); it lands properly once the shared PBR API is
+  released and the versioned requirement is restored and bumped.
+  Still open: Mesquette SceneKit upright display for Z-up meshes,
+  full PBR material consumption in Mesquette renderers (in progress
+  there under `MLX_PBR`), quality presets/MCP pipeline selection,
+  preview LOD, measured Release performance work, and the
+  `1536_cascade` production run.
+- **D37 (2026-12-25) Roadmap continuation: presets, MCP pipeline
+  selection, and performance evidence.** Mesquette `QualityPreset`
+  now maps to TRELLIS.2 pipelines (preview `512`, standard `1024`,
+  high `1024_cascade`; the pipeline picker remains a manual
+  override). This makes standard — not cascade — the first-run
+  TRELLIS.2 default, a deliberate change justified by cascade's
+  ~32 GB peak footprint (D33) and 831.61 s in-app Debug train run;
+  `1536_cascade` is deliberately unmapped (no production run).
+  MCP `generateFromImage` accepts a per-job `pipeline`
+  (`512|1024|1024_cascade`) for `trellis2` only, validated before
+  any generation starts. Performance evidence gathered without new
+  generation runs: the new flat sampler measures 0.568 s per 100k
+  trilinear samples in Debug and 0.018 s in Release
+  (`testFlatSamplerPerformanceAtScale`), i.e. roughly 1.3 s to
+  color ~7.8M vertices in Release — negligible beside sampling; a
+  packed-integer lookup-key experiment measured 0.563 s Debug
+  (within noise) and was reverted. SceneKit FPS samples from the
+  Train run (15.7M triangles) average 108 FPS for one instance and
+  73 FPS for three clones on the test machine, so preview LOD is
+  not urgent on this hardware; it remains Mesquette-owned work
+  (HybridMetal prepared-triangle seam in progress there, full mesh
+  retained for export) rather than a runtime change. Generation
+  time is dominated by flow sampling (Debug process samples put
+  shape + texture flows at the majority of 831.61 s; Release CLI
+  cascade was 395-421 s in D33 on a different input/seed, an
+  indicative ~2x Debug penalty only). No runtime optimization was
+  landed on speculation: conditioning already evaluates DINOv3
+  once and reuses tokens across stages. Remaining, in order:
+  in-app visual confirmation of color + upright display,
+  SceneKit upright handling (Mesquette), the mlx-3d PBR release
+  and dependency bump that lets this stack commit, SceneKit
+  preview LOD if smaller-device evidence demands it, and the
+  `1536_cascade` production run.
+- **D38 (2026-12-26) Post-decode tail performance pass, measured.**
+  Mesquette Debug evidence (four 512 generations, 1,319 s total)
+  put 708 s after the `shape-decode` phase start and 306 s after
+  the final 98% progress tick, with a 140 ms process sample caught
+  inside mlx-3d's `Mesh.validatePBR()`. Controlled fixture
+  benchmarks (Debug + Release, quality unchanged, no new peak
+  retention) found: sparse neighbor-map construction is now a
+  three-tier builder in `SparseConv3d.NeighborMap` — merge join
+  for canonical sorted coordinates (Release 0.222 s → 0.027 s per
+  238k-coordinate build), packed `UInt64` keys for unsorted
+  in-range orders (0.102 s on a reversed-shell proxy, 0.178 s per
+  314k genuine upsample output), struct-keyed fallback otherwise —
+  shared by both decoders at every stage; `fillHoles` edge
+  accounting is one packed-key dictionary probe per edge instead
+  of two struct-keyed dictionaries (Debug 0.875 s → 0.480 s per
+  636k faces, Release unchanged, half the transient dictionaries);
+  texture attribute rows and provider position/face/channel
+  buffers are bulk-copied contiguous blocks (`flattenRows3`,
+  pointer deinterleave; Release row flatten 5.1× `flatMap`).
+  Assessed and **not** landed: cross-decoder neighbor-map reuse
+  (merge-join build is now ~0.1–0.4 µs/coord, while retaining all
+  stage maps would hold hundreds of MB of index tensors through
+  texture decoding against the no-peak-growth constraint);
+  per-block cross-attention KV caching (est. ~0.75 GB retained at
+  1024² conditioning for a small FLOP share when sparse N ≫
+  context tokens — needs in-app stage timing before landing);
+  GPU extraction/sampling (host Release segments total seconds at
+  18M-triangle scale vs minutes of GPU flow sampling); a custom
+  `SparseCoordinate` hash (measured neutral in all three
+  dictionary consumers, reverted). `validatePBR` measured 9% of
+  Debug provider conversion and ~1% in Release at 97k vertices —
+  the sample was a snapshot coincidence, not the tail driver;
+  Mesquette also validates again in `prepareMesh`, flagged for
+  de-duplication on their side. The dominant Debug tail cost is
+  the trilinear sampler itself (Release 0.18 µs/sample), i.e.
+  build configuration. All parity suites pass unchanged
+  (extraction faces, hole filling incl. mixed winding, decoder
+  dense reference, PBR sampling, cancellation). Uncommitted with
+  the D36/D37 stack pending the mlx-3d PBR release.
+
+### D39 — Publish 0.2.0
+
+The remote MLX3DRuntime 0.6.x requirement supersedes D36’s temporary local checkout. Both test schemes resolved 0.6.0.

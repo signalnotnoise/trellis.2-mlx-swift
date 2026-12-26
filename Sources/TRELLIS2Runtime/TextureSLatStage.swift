@@ -201,7 +201,8 @@ public enum TextureSLatStage {
         configuration: TRELLIS2Configuration = .upstreamDefault,
         fillHoles: Bool = true,
         maxHolePerimeter: Float = 3e-2,
-        removeBackground: ((CGImage) throws -> CGImage)? = nil
+        removeBackground: ((CGImage) throws -> CGImage)? = nil,
+        progress: TRELLIS2ProgressHandler? = nil
     ) throws -> MeshWithVoxel {
         try generate(
             image: image,
@@ -210,6 +211,7 @@ public enum TextureSLatStage {
             fillHoles: fillHoles,
             maxHolePerimeter: maxHolePerimeter,
             removeBackground: removeBackground,
+            progress: progress,
             visionDimensions: .init(),
             sparseFlowDimensions: .init(),
             sparseDecoderConfig: .init(),
@@ -382,6 +384,7 @@ public enum TextureSLatStage {
         fillHoles: Bool,
         maxHolePerimeter: Float,
         removeBackground: ((CGImage) throws -> CGImage)?,
+        progress: TRELLIS2ProgressHandler? = nil,
         visionDimensions: DINOv3Conditioner.Dimensions,
         sparseFlowDimensions: SparseStructureFlowModel.Dimensions,
         sparseDecoderConfig: SparseStructureDecoderConfiguration,
@@ -445,6 +448,7 @@ public enum TextureSLatStage {
             checkpoints: checkpoints.shapeCheckpoints,
             configuration: configuration,
             removeBackground: removeBackground,
+            progress: progress,
             visionDimensions: visionDimensions,
             sparseFlowDimensions: sparseFlowDimensions,
             sparseDecoderConfig: sparseDecoderConfig,
@@ -456,6 +460,7 @@ public enum TextureSLatStage {
         )
 
         // Texture SLat flow scope (reuses conditioning tokens already evaluated).
+        TRELLIS2GenerationProgress.emit(progress, phase: "texture", step: 0, totalSteps: configuration.texSLatSampler.steps)
         let texFeatures: MLXArray = try {
             try Task.checkCancellation()
             let texFlow = SLatFlowModel(texFlowDimensions)
@@ -470,12 +475,20 @@ public enum TextureSLatStage {
                 tokenCount: shape.shapeSLat.count,
                 channels: texFlowDimensions.outChannels
             )
+            var textureStep = 0
             let latent = try texFlow.sample(
                 coordinates: shape.shapeSLat.coordinates,
                 noise: noise,
                 context: context,
                 concatConditioning: shapeNorm,
-                parameters: configuration.texSLatSampler
+                parameters: configuration.texSLatSampler,
+                onStep: { _ in
+                    textureStep += 1
+                    TRELLIS2GenerationProgress.emit(
+                        progress, phase: "texture", step: textureStep,
+                        totalSteps: configuration.texSLatSampler.steps
+                    )
+                }
             )
             let denorm = ShapeSLatStage.denormalize(
                 latent,
@@ -496,7 +509,8 @@ public enum TextureSLatStage {
             fillHoles: fillHoles,
             maxHolePerimeter: maxHolePerimeter,
             shapeConfig: shapeDecoderConfig,
-            texConfig: texDecoderConfig
+            texConfig: texDecoderConfig,
+            progress: progress
         )
     }
 
@@ -512,7 +526,8 @@ public enum TextureSLatStage {
         fillHoles: Bool,
         maxHolePerimeter: Float,
         shapeConfig: SparseUnetVaeDecoder.Configuration,
-        texConfig: SparseUnetVaeDecoder.Configuration
+        texConfig: SparseUnetVaeDecoder.Configuration,
+        progress: TRELLIS2ProgressHandler? = nil
     ) throws -> MeshWithVoxel {
         // Scope A: shape decoder emits mesh and subdivision masks, then releases.
         try Task.checkCancellation()
@@ -524,7 +539,8 @@ public enum TextureSLatStage {
                 features: shapeFeatures,
                 resolution: resolution,
                 fillHoles: fillHoles,
-                maxHolePerimeter: maxHolePerimeter
+                maxHolePerimeter: maxHolePerimeter,
+                progress: progress
             )
         }()
         Memory.clearCache()
@@ -535,10 +551,18 @@ public enum TextureSLatStage {
         let (voxelCoords, attrRows): ([SparseCoordinate], [[Float]]) = try {
             let decoder = SparseUnetVaeDecoder(texConfig)
             try decoder.load(from: texDecoderURL)
+            TRELLIS2GenerationProgress.emit(
+                progress, phase: "texture-decode", step: 0, totalSteps: decoder.stages.count
+            )
             let decoded = try decoder.decode(
                 coordinates: coordinates,
                 features: texFeatures,
-                guideSubdivisions: shapeDecoded.subdivisions
+                guideSubdivisions: shapeDecoded.subdivisions,
+                onStage: { completed, total in
+                    TRELLIS2GenerationProgress.emit(
+                        progress, phase: "texture-decode", step: completed, totalSteps: total
+                    )
+                }
             )
             let scaled = decoded.features.asType(.float32) * Float(0.5) + Float(0.5)
             let finite = MLX.all(isFinite(scaled))
@@ -548,11 +572,7 @@ public enum TextureSLatStage {
                     reason: "texture decoder produced non-finite PBR attributes"
                 )
             }
-            let flat = scaled.asArray(Float.self)
-            let rows = (0..<decoded.coordinates.count).map { index in
-                let start = index * channels
-                return Array(flat[start..<(start + channels)])
-            }
+            let rows = Self.packAttributeRows(flat: scaled.asArray(Float.self), channels: channels)
             return (decoded.coordinates, rows)
         }()
         Memory.clearCache()
@@ -567,6 +587,26 @@ public enum TextureSLatStage {
             voxelShape: [1, channels, resolution, resolution, resolution],
             layout: .upstream
         )
+    }
+
+    /// Splits a flat row-major attribute buffer into per-voxel rows.
+    ///
+    /// Each row is bulk-copied from the contiguous source buffer, avoiding
+    /// per-element `Sequence` copies when packing millions of voxels.
+    static func packAttributeRows(flat: [Float], channels: Int) -> [[Float]] {
+        let rowCount = flat.count / channels
+        var rows: [[Float]] = []
+        rows.reserveCapacity(rowCount)
+        flat.withUnsafeBufferPointer { source in
+            guard let sourceBase = source.baseAddress else { return }
+            for index in 0..<rowCount {
+                rows.append(Array(unsafeUninitializedCapacity: channels) { buffer, initializedCount in
+                    buffer.baseAddress?.initialize(from: sourceBase + index * channels, count: channels)
+                    initializedCount = channels
+                })
+            }
+        }
+        return rows
     }
 
     private static func validatedFlatFeatures(

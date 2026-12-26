@@ -170,7 +170,8 @@ public enum ShapeSLatStage {
         configuration: TRELLIS2Configuration = .upstreamDefault,
         fillHoles: Bool = true,
         maxHolePerimeter: Float = 3e-2,
-        removeBackground: ((CGImage) throws -> CGImage)? = nil
+        removeBackground: ((CGImage) throws -> CGImage)? = nil,
+        progress: TRELLIS2ProgressHandler? = nil
     ) throws -> ShapeGenerationResult {
         try generateMesh(
             image: image,
@@ -179,6 +180,7 @@ public enum ShapeSLatStage {
             fillHoles: fillHoles,
             maxHolePerimeter: maxHolePerimeter,
             removeBackground: removeBackground,
+            progress: progress,
             visionDimensions: .init(),
             sparseFlowDimensions: .init(),
             sparseDecoderConfig: .init(),
@@ -249,6 +251,7 @@ public enum ShapeSLatStage {
         checkpoints: ShapePipelineCheckpoints,
         configuration: TRELLIS2Configuration,
         removeBackground: ((CGImage) throws -> CGImage)?,
+        progress: TRELLIS2ProgressHandler? = nil,
         visionDimensions: DINOv3Conditioner.Dimensions,
         sparseFlowDimensions: SparseStructureFlowModel.Dimensions,
         sparseDecoderConfig: SparseStructureDecoderConfiguration,
@@ -296,6 +299,8 @@ public enum ShapeSLatStage {
         }
 
         // 1. Conditioning: load DINOv3 once inside a local scope.
+        let conditioningPasses = pipelineType == .resolution512 ? 1 : 2
+        TRELLIS2GenerationProgress.emit(progress, phase: "conditioning", step: 0, totalSteps: conditioningPasses)
         try Task.checkCancellation()
         let (cond512, cond1024): (MLXArray, MLXArray?) = try {
             let pixels512 = try ConditioningImage.prepare(image, imageSize: 512, removeBackground: removeBackground)
@@ -321,23 +326,39 @@ public enum ShapeSLatStage {
             }
             return (tokens512, tokens1024)
         }()
+        TRELLIS2GenerationProgress.emit(
+            progress, phase: "conditioning", step: conditioningPasses, totalSteps: conditioningPasses
+        )
         Memory.clearCache()
 
         // 2. Sparse structure: flow and decoder run in separate scopes.
         try Task.checkCancellation()
+        TRELLIS2GenerationProgress.emit(
+            progress, phase: "sparse-structure", step: 0,
+            totalSteps: configuration.sparseStructureSampler.steps
+        )
         let sparseLatent: MLXArray = try {
             let model = SparseStructureFlowModel(sparseFlowDimensions)
             try model.load(from: checkpoints.sparseStructureFlow)
             let noise = SparseStructureStage.initialNoise(
                 seed: configuration.seed, resolution: sparseFlowDimensions.resolution
             )
+            var sparseStep = 0
             return try model.sample(
-                noise: noise, context: cond512, parameters: configuration.sparseStructureSampler
+                noise: noise, context: cond512, parameters: configuration.sparseStructureSampler,
+                onStep: { _ in
+                    sparseStep += 1
+                    TRELLIS2GenerationProgress.emit(
+                        progress, phase: "sparse-structure", step: sparseStep,
+                        totalSteps: configuration.sparseStructureSampler.steps
+                    )
+                }
             )
         }()
         Memory.clearCache()
         try Task.checkCancellation()
         let ssRes = sparseGridResolutionOverride ?? pipelineType.sparseStructureResolution
+        TRELLIS2GenerationProgress.emit(progress, phase: "sparse-decode", step: 0, totalSteps: 1)
         let ssCoords: SparseTensor = try {
             let model = try SparseStructureStage.load(
                 checkpoint: checkpoints.sparseStructureDecoder, config: sparseDecoderConfig
@@ -346,6 +367,7 @@ public enum ShapeSLatStage {
                 logits: SparseStructureStage.forward(model, input: sparseLatent), resolution: ssRes
             )
         }()
+        TRELLIS2GenerationProgress.emit(progress, phase: "sparse-decode", step: 1, totalSteps: 1)
         Memory.clearCache()
         guard !ssCoords.coordinates.isEmpty else {
             throw TRELLIS2Error.invalidConfiguration(
@@ -358,20 +380,32 @@ public enum ShapeSLatStage {
             flowURL: URL,
             coordinates: [SparseCoordinate],
             context: MLXArray,
-            seed: UInt64
+            seed: UInt64,
+            phase: String
         ) throws -> MLXArray {
             try Task.checkCancellation()
+            TRELLIS2GenerationProgress.emit(
+                progress, phase: phase, step: 0, totalSteps: configuration.shapeSLatSampler.steps
+            )
             let denorm: MLXArray = try {
                 let flow = SLatFlowModel(slatFlowDimensions)
                 try flow.load(from: flowURL)
                 let noise = initialNoise(
                     seed: seed, tokenCount: coordinates.count, channels: slatFlowDimensions.outChannels
                 )
+                var shapeStep = 0
                 let latent = try flow.sample(
                     coordinates: coordinates,
                     noise: noise,
                     context: context,
-                    parameters: configuration.shapeSLatSampler
+                    parameters: configuration.shapeSLatSampler,
+                    onStep: { _ in
+                        shapeStep += 1
+                        TRELLIS2GenerationProgress.emit(
+                            progress, phase: phase, step: shapeStep,
+                            totalSteps: configuration.shapeSLatSampler.steps
+                        )
+                    }
                 )
                 let output = denormalize(latent, normalization: configuration.shapeSLatNormalization)
                     .squeezed(axis: 0)
@@ -389,13 +423,15 @@ public enum ShapeSLatStage {
         case .resolution512:
             finalCoords = ssCoords.coordinates
             finalFeats = try sampleSLat(
-                flowURL: flow512URL!, coordinates: finalCoords, context: cond512, seed: configuration.seed
+                flowURL: flow512URL!, coordinates: finalCoords, context: cond512, seed: configuration.seed,
+                phase: "shape"
             )
             finalResolution = 512
         case .resolution1024:
             finalCoords = ssCoords.coordinates
             finalFeats = try sampleSLat(
-                flowURL: flow1024URL!, coordinates: finalCoords, context: cond1024!, seed: configuration.seed
+                flowURL: flow1024URL!, coordinates: finalCoords, context: cond1024!, seed: configuration.seed,
+                phase: "shape"
             )
             finalResolution = 1024
         case .cascade1024, .cascade1536:
@@ -403,9 +439,11 @@ public enum ShapeSLatStage {
                 flowURL: flow512URL!,
                 coordinates: ssCoords.coordinates,
                 context: cond512,
-                seed: configuration.seed
+                seed: configuration.seed,
+                phase: "shape"
             )
             try Task.checkCancellation()
+            TRELLIS2GenerationProgress.emit(progress, phase: "cascade-upsample", step: 0, totalSteps: 1)
             let hrCoords: [SparseCoordinate] = try {
                 let decoder = FlexiDualGridDecoder(configuration: shapeDecoderConfig)
                 try decoder.load(from: checkpoints.shapeSLatDecoder)
@@ -425,11 +463,13 @@ public enum ShapeSLatStage {
             )
             finalCoords = quantized.coordinates.coordinates
             finalResolution = quantized.resolution
+            TRELLIS2GenerationProgress.emit(progress, phase: "cascade-upsample", step: 1, totalSteps: 1)
             finalFeats = try sampleSLat(
                 flowURL: flow1024URL!,
                 coordinates: finalCoords,
                 context: cond1024!,
-                seed: configuration.seed &+ 1
+                seed: configuration.seed &+ 1,
+                phase: "cascade-shape"
             )
         }
 
@@ -454,6 +494,7 @@ public enum ShapeSLatStage {
         fillHoles: Bool,
         maxHolePerimeter: Float,
         removeBackground: ((CGImage) throws -> CGImage)?,
+        progress: TRELLIS2ProgressHandler? = nil,
         visionDimensions: DINOv3Conditioner.Dimensions,
         sparseFlowDimensions: SparseStructureFlowModel.Dimensions,
         sparseDecoderConfig: SparseStructureDecoderConfiguration,
@@ -471,6 +512,7 @@ public enum ShapeSLatStage {
             checkpoints: checkpoints,
             configuration: configuration,
             removeBackground: removeBackground,
+            progress: progress,
             visionDimensions: visionDimensions,
             sparseFlowDimensions: sparseFlowDimensions,
             sparseDecoderConfig: sparseDecoderConfig,
@@ -491,7 +533,8 @@ public enum ShapeSLatStage {
                 features: shape.features,
                 resolution: shape.resolution,
                 fillHoles: fillHoles,
-                maxHolePerimeter: maxHolePerimeter
+                maxHolePerimeter: maxHolePerimeter,
+                progress: progress
             )
         }()
         Memory.clearCache()

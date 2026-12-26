@@ -366,7 +366,8 @@ final class SparseUnetVaeDecoder: Module {
     func decode(
         coordinates: [SparseCoordinate],
         features: MLXArray,
-        guideSubdivisions: [MLXArray]? = nil
+        guideSubdivisions: [MLXArray]? = nil,
+        onStage: ((Int, Int) -> Void)? = nil
     ) throws -> DecodedOutput {
         let upStageCount = stages.compactMap(\.upBlock).count
         if configuration.predSubdiv {
@@ -387,7 +388,8 @@ final class SparseUnetVaeDecoder: Module {
             features: features,
             guideSubdivisions: guideSubdivisions,
             upsampleLimit: upStageCount,
-            stopAtUpsampleLimit: false
+            stopAtUpsampleLimit: false,
+            onStage: onStage
         )
         let normed = MLXFast.layerNorm(result.features.asType(.float32), eps: 1e-5)
         let projectedWeight = outputLayer.weight.asType(.float32).transposed()
@@ -436,7 +438,8 @@ final class SparseUnetVaeDecoder: Module {
         features: MLXArray,
         guideSubdivisions: [MLXArray]?,
         upsampleLimit: Int,
-        stopAtUpsampleLimit: Bool
+        stopAtUpsampleLimit: Bool,
+        onStage: ((Int, Int) -> Void)? = nil
     ) throws -> DecodedOutput {
         guard !coordinates.isEmpty, coordinates.allSatisfy({ $0.batch == 0 }) else {
             throw TRELLIS2Error.invalidConfiguration(
@@ -463,6 +466,7 @@ final class SparseUnetVaeDecoder: Module {
 
         var subdivisions: [MLXArray] = []
         var upsampledCount = 0
+        var completedStages = 0
         for stage in stages {
             if stopAtUpsampleLimit && upsampledCount == upsampleLimit { break }
             for block in stage.convBlocks {
@@ -485,6 +489,8 @@ final class SparseUnetVaeDecoder: Module {
                 upsampledCount += 1
                 try Task.checkCancellation()
             }
+            completedStages += 1
+            onStage?(completedStages, stages.count)
         }
         return DecodedOutput(coordinates: currentCoords, features: h, subdivisions: subdivisions)
     }

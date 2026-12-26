@@ -127,6 +127,7 @@ flowchart TD
   facade --> mesh
   provider["mlx3d-provider"] --> facade
   provider --> mesh
+  provider --> vsamp
   ci --> provider
   run --> provider
   cli --> diag["sparse-diagnostics"]

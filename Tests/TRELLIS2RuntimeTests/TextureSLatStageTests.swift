@@ -372,6 +372,204 @@ final class TextureSLatStageTests: XCTestCase {
         }
     }
 
+    private struct ReducedPipeline {
+        let checkpoints: PipelineCheckpoints
+        let vision: DINOv3Conditioner.Dimensions
+        let sparseFlow: SparseStructureFlowModel.Dimensions
+        let sparseDecoder: SparseStructureDecoderConfiguration
+        let shapeFlow: SLatFlowModel.Dimensions
+        let texFlow: SLatFlowModel.Dimensions
+        let shapeConfig: SparseUnetVaeDecoder.Configuration
+        let texConfig: SparseUnetVaeDecoder.Configuration
+    }
+
+    private func makeReducedPipeline(root: URL) throws -> ReducedPipeline {
+        let vision = DINOv3Conditioner.Dimensions(width: 8, depth: 1, heads: 2, patch: 32, registers: 1)
+        let sparseFlow = SparseStructureFlowModel.Dimensions(
+            resolution: 4, width: 8, heads: 1, hidden: 16, depth: 1, context: 8)
+        let sparseDecoder = SparseStructureDecoderConfiguration(
+            numResBlocks: 0, numResBlocksMiddle: 0, channels: [2, 2, 2, 2, 2])
+        let shapeFlow = SLatFlowModel.Dimensions(
+            inChannels: 32, outChannels: 32, width: 16, heads: 2, hidden: 32, depth: 1, context: 8)
+        let texFlow = SLatFlowModel.Dimensions(
+            inChannels: 64, outChannels: 32, width: 16, heads: 2, hidden: 32, depth: 1, context: 8)
+        let shapeConfig = SparseUnetVaeDecoder.Configuration(
+            outChannels: 7, modelChannels: [16, 8], latentChannels: 32, numBlocks: [1, 0], predSubdiv: true)
+        let texConfig = SparseUnetVaeDecoder.Configuration(
+            outChannels: 6, modelChannels: [16, 8], latentChannels: 32, numBlocks: [1, 0], predSubdiv: false)
+
+        let urls = Dictionary(uniqueKeysWithValues: [
+            "vision", "ss_flow", "ss_dec", "shape_512", "shape_1024",
+            "shape_dec", "tex_512", "tex_1024", "tex_dec",
+        ].map { ($0, root.appendingPathComponent("\($0).safetensors")) })
+        try saveVision(vision, to: urls["vision"]!)
+        try saveSparseFlow(sparseFlow, to: urls["ss_flow"]!)
+        try saveSparseDecoder(sparseDecoder, to: urls["ss_dec"]!)
+        try saveSLatFlow(shapeFlow, to: urls["shape_512"]!, seedOffset: 1)
+        try saveSLatFlow(shapeFlow, to: urls["shape_1024"]!, seedOffset: 2)
+        try saveSparseDecoder(shapeConfig, to: urls["shape_dec"]!)
+        try saveSLatFlow(texFlow, to: urls["tex_512"]!, seedOffset: 3)
+        try saveSLatFlow(texFlow, to: urls["tex_1024"]!, seedOffset: 4)
+        try saveSparseDecoder(texConfig, to: urls["tex_dec"]!)
+
+        return ReducedPipeline(
+            checkpoints: PipelineCheckpoints(
+                conditioner: urls["vision"]!,
+                sparseStructureFlow: urls["ss_flow"]!,
+                sparseStructureDecoder: urls["ss_dec"]!,
+                shapeSLatFlow512: urls["shape_512"]!,
+                shapeSLatFlow1024: urls["shape_1024"]!,
+                shapeSLatDecoder: urls["shape_dec"]!,
+                texSLatFlow512: urls["tex_512"]!,
+                texSLatFlow1024: urls["tex_1024"]!,
+                texSLatDecoder: urls["tex_dec"]!
+            ),
+            vision: vision,
+            sparseFlow: sparseFlow,
+            sparseDecoder: sparseDecoder,
+            shapeFlow: shapeFlow,
+            texFlow: texFlow,
+            shapeConfig: shapeConfig,
+            texConfig: texConfig
+        )
+    }
+
+    private func assertProgressWellFormed(
+        _ events: [TRELLIS2GenerationProgress], phases expected: [String],
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        var order: [String] = []
+        for event in events where order.last != event.phase {
+            order.append(event.phase)
+        }
+        XCTAssertEqual(order, expected, file: file, line: line)
+        for phase in expected {
+            let ticks = events.filter { $0.phase == phase }
+            XCTAssertFalse(ticks.isEmpty, phase, file: file, line: line)
+            XCTAssertEqual(ticks.first?.step, 0, phase, file: file, line: line)
+            XCTAssertEqual(ticks.last?.step, ticks.last?.totalSteps, phase, file: file, line: line)
+            XCTAssertEqual(
+                ticks.map(\.step), ticks.map(\.step).sorted(), "monotonic \(phase)", file: file, line: line)
+            XCTAssertTrue(
+                ticks.allSatisfy { $0.totalSteps >= 1 && $0.step >= 0 && $0.step <= $0.totalSteps },
+                phase, file: file, line: line)
+        }
+    }
+
+    private final class ProgressLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var events: [TRELLIS2GenerationProgress] = []
+
+        func record(_ tick: TRELLIS2GenerationProgress) {
+            lock.withLock { events.append(tick) }
+        }
+    }
+
+    func testGenerateEmitsOrderedPerStageProgress() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let pipeline = try makeReducedPipeline(root: root)
+        let cutout = try image(rect: CGRect(x: 1, y: 1, width: 5, height: 5))
+
+        var config = TRELLIS2Configuration.upstreamDefault
+        config.pipelineType = .cascade1024
+        config.sparseStructureSampler.steps = 2
+        config.shapeSLatSampler.steps = 2
+        config.texSLatSampler.steps = 2
+
+        let log = ProgressLog()
+        let result = try TextureSLatStage.generate(
+            image: cutout, checkpoints: pipeline.checkpoints, configuration: config,
+            fillHoles: true, maxHolePerimeter: 3e-2, removeBackground: nil,
+            progress: { log.record($0) },
+            visionDimensions: pipeline.vision, sparseFlowDimensions: pipeline.sparseFlow,
+            sparseDecoderConfig: pipeline.sparseDecoder, shapeFlowDimensions: pipeline.shapeFlow,
+            texFlowDimensions: pipeline.texFlow, shapeDecoderConfig: pipeline.shapeConfig,
+            texDecoderConfig: pipeline.texConfig, sparseGridResolutionOverride: nil,
+            cascadeUpsampleTimes: 1, cascadeLowResolution: 512)
+        XCTAssertFalse(result.vertices.isEmpty)
+
+        let events = log.events
+        assertProgressWellFormed(events, phases: [
+            "conditioning", "sparse-structure", "sparse-decode", "shape",
+            "cascade-upsample", "cascade-shape", "texture",
+            "shape-decode", "mesh-extraction", "texture-decode",
+        ])
+        func total(_ phase: String) -> Int? {
+            events.last { $0.phase == phase }?.totalSteps
+        }
+        XCTAssertEqual(total("conditioning"), 2)
+        XCTAssertEqual(total("sparse-structure"), 2)
+        XCTAssertEqual(total("sparse-decode"), 1)
+        XCTAssertEqual(total("shape"), 2)
+        XCTAssertEqual(total("cascade-upsample"), 1)
+        XCTAssertEqual(total("cascade-shape"), 2)
+        XCTAssertEqual(total("texture"), 2)
+        XCTAssertEqual(total("shape-decode"), 2)
+        XCTAssertEqual(total("mesh-extraction"), 1)
+        XCTAssertEqual(total("texture-decode"), 2)
+        XCTAssertEqual(events.last?.phase, "texture-decode")
+        XCTAssertEqual(events.last?.step, events.last?.totalSteps)
+    }
+
+    private final class CancellationBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storedTask: Task<MeshWithVoxel, Error>?
+        private(set) var phases: [String] = []
+
+        func store(_ task: Task<MeshWithVoxel, Error>) {
+            lock.withLock { storedTask = task }
+        }
+
+        func recordAndCancelAfterSamplingStarts(_ tick: TRELLIS2GenerationProgress) {
+            let task = lock.withLock { () -> Task<MeshWithVoxel, Error>? in
+                if phases.last != tick.phase {
+                    phases.append(tick.phase)
+                }
+                return tick.phase == "sparse-structure" && tick.step >= 1 ? storedTask : nil
+            }
+            task?.cancel()
+        }
+    }
+
+    func testGenerateCancellationStopsDuringSampling() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let pipeline = try makeReducedPipeline(root: root)
+        let cutout = try image(rect: CGRect(x: 1, y: 1, width: 5, height: 5))
+
+        var config = TRELLIS2Configuration.upstreamDefault
+        config.pipelineType = .resolution512
+        config.sparseStructureSampler.steps = 4
+        config.shapeSLatSampler.steps = 4
+        config.texSLatSampler.steps = 4
+
+        let box = CancellationBox()
+        let checkpoints = pipeline.checkpoints
+        let task = Task.detached { () throws -> MeshWithVoxel in
+            try TextureSLatStage.generate(
+                image: cutout, checkpoints: checkpoints, configuration: config,
+                fillHoles: true, maxHolePerimeter: 3e-2, removeBackground: nil,
+                progress: { box.recordAndCancelAfterSamplingStarts($0) },
+                visionDimensions: pipeline.vision, sparseFlowDimensions: pipeline.sparseFlow,
+                sparseDecoderConfig: pipeline.sparseDecoder, shapeFlowDimensions: pipeline.shapeFlow,
+                texFlowDimensions: pipeline.texFlow, shapeDecoderConfig: pipeline.shapeConfig,
+                texDecoderConfig: pipeline.texConfig, sparseGridResolutionOverride: nil,
+                cascadeUpsampleTimes: 1, cascadeLowResolution: 512)
+        }
+        box.store(task)
+        do {
+            _ = try await task.value
+            XCTFail("cancelled generation must throw")
+        } catch is CancellationError {
+            // Expected: cancellation surfaces as CancellationError, not a partial mesh.
+        }
+        XCTAssertTrue(box.phases.contains("sparse-structure"))
+        XCTAssertFalse(box.phases.contains("texture-decode"))
+    }
+
     func testTextureSLatDiagnosticsSampleAndDecodeRoundTrip() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -457,5 +655,20 @@ final class TextureSLatStageTests: XCTestCase {
                 checkpoint: texFlowURL, input: badInput, parameters: params,
                 shapeNormalization: .shape, texNormalization: .tex, dimensions: texFlowDims))
         }
+    }
+
+    /// Scale guard for the post-texture-decode attribute packing, which runs after
+    /// the final `texture-decode` progress tick and builds one row per voxel.
+    func testPackAttributeRowsPerformanceAtScale() {
+        let rows = 2_000_000
+        let channels = 6
+        let flat = (0..<(rows * channels)).map { Float($0 % 251) / 251 }
+        let start = Date()
+        let packed = TextureSLatStage.packAttributeRows(flat: flat, channels: channels)
+        let elapsed = Date().timeIntervalSince(start)
+        XCTAssertEqual(packed.count, rows)
+        XCTAssertEqual(packed[rows - 1], Array(flat[((rows - 1) * channels)..<(rows * channels)]))
+        print("PackAttributeRowsPerf rows=\(rows) channels=\(channels) pack=\(elapsed)s")
+        XCTAssertLessThan(elapsed, 60, "attribute packing scale guard")
     }
 }
