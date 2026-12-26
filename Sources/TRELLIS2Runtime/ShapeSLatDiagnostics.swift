@@ -37,11 +37,7 @@ package enum ShapeSLatDiagnostics {
             throw TRELLIS2Error.invalidConfiguration(
                 reason: "expected FP32 noise [1,N,\(dimensions.outChannels)] and conditioning [1,T,\(dimensions.context)]")
         }
-        let rawCoords = coordsArray.asArray(Int32.self)
-        let coordsList = (0..<count).map { i in
-            SparseCoordinate(batch: rawCoords[4 * i], x: rawCoords[4 * i + 1],
-                             y: rawCoords[4 * i + 2], z: rawCoords[4 * i + 3])
-        }
+        let coordsList: [SparseCoordinate] = decodeCoordinates(coordsArray, count: count)
         guard coordsList.allSatisfy({ $0.batch == 0 }), SparseTensor.isCanonical(coordsList) else {
             throw TRELLIS2Error.invalidConfiguration(
                 reason: "coords must be batch-zero, strictly sorted, and duplicate-free to align with noise rows")
@@ -110,11 +106,7 @@ package enum ShapeSLatDiagnostics {
                 reason: "expected FP32 feats [\(count),\(channels)]"
             )
         }
-        let rawCoords = coordsArray.asArray(Int32.self)
-        let coordsList = (0..<count).map { i in
-            SparseCoordinate(batch: rawCoords[4 * i], x: rawCoords[4 * i + 1],
-                             y: rawCoords[4 * i + 2], z: rawCoords[4 * i + 3])
-        }
+        let coordsList: [SparseCoordinate] = decodeCoordinates(coordsArray, count: count)
         guard coordsList.allSatisfy({ $0.batch == 0 }), SparseTensor.isCanonical(coordsList) else {
             throw TRELLIS2Error.invalidConfiguration(
                 reason: "coords must be batch-zero, strictly sorted, and duplicate-free to align with feature rows"
@@ -140,5 +132,17 @@ package enum ShapeSLatDiagnostics {
             "vertices": MLXArray(flatVertices, [mesh.vertexCount, 3]),
             "faces": MLXArray(flatFaces, [mesh.faceCount, 3]),
         ])
+    }
+
+    private static func decodeCoordinates(_ array: MLXArray, count: Int) -> [SparseCoordinate] {
+        let rawCoords = array.asArray(Int32.self)
+        return (0..<count).map { (i: Int) -> SparseCoordinate in
+            let base: Int = 4 * i
+            let batch: Int32 = rawCoords[base]
+            let x: Int32 = rawCoords[base + 1]
+            let y: Int32 = rawCoords[base + 2]
+            let z: Int32 = rawCoords[base + 3]
+            return SparseCoordinate(batch: batch, x: x, y: y, z: z)
+        }
     }
 }

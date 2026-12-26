@@ -58,8 +58,9 @@ final class TextureSLatStageTests: XCTestCase {
     private func saveSLatFlow(_ d: SLatFlowModel.Dimensions, to url: URL, seedOffset: Int = 0) throws {
         var tensors: [String: MLXArray] = [:]
         for (name, value) in SLatFlowModel(d).parameters().flattened() {
-            let data: [Float] = (0..<value.size).map {
-                Float(($0 * 3 + name.count + seedOffset) % 13 - 6) / 64
+            let data: [Float] = (0..<value.size).map { (i: Int) -> Float in
+                let v: Int = ((i * 3 + name.count + seedOffset) % 13) - 6
+                return Float(v) / 64.0
             }
             tensors[SLatFlowModel.sourceKey(name)] = MLXArray(data, value.shape).asType(.bfloat16)
         }
@@ -71,7 +72,10 @@ final class TextureSLatStageTests: XCTestCase {
         var tensors: [String: MLXArray] = [:]
         for (name, value) in decoder.parameters().flattened() {
             let sourceName = decoder.sourceKey(name)
-            let data: [Float] = (0..<value.size).map { Float(($0 * 7 + sourceName.count) % 19 - 9) / 64 }
+            let data: [Float] = (0..<value.size).map { (i: Int) -> Float in
+                let v: Int = ((i * 7 + sourceName.count) % 19) - 9
+                return Float(v) / 64.0
+            }
             tensors[sourceName] = MLXArray(data, value.shape).asType(.float16)
         }
         if config.predSubdiv {
@@ -113,12 +117,24 @@ final class TextureSLatStageTests: XCTestCase {
             SparseCoordinate(batch: 0, x: 1, y: 1, z: 1),
             SparseCoordinate(batch: 0, x: 2, y: 1, z: 1),
         ]
-        let shapeRowA: [Float] = (0..<32).map { Float($0 % 7 - 3) / 2 }
-        let shapeRowB: [Float] = (0..<32).map { Float(($0 + 2) % 9 - 4) / 2 }
+        let shapeRowA: [Float] = (0..<32).map { (i: Int) -> Float in
+            let v: Int = (i % 7) - 3
+            return Float(v) / 2.0
+        }
+        let shapeRowB: [Float] = (0..<32).map { (i: Int) -> Float in
+            let v: Int = ((i + 2) % 9) - 4
+            return Float(v) / 2.0
+        }
         let shapeA = SparseTensor(coordinates: coords, features: [shapeRowA, shapeRowB])
         let shapeB = SparseTensor(coordinates: coords, features: [shapeRowB, shapeRowA])
-        let noise: [Float] = (0..<64).map { Float($0 % 11 - 5) / 4 }
-        let context: [Float] = (0..<16).map { Float($0 % 5 - 2) / 2 }
+        let noise: [Float] = (0..<64).map { (i: Int) -> Float in
+            let v: Int = (i % 11) - 5
+            return Float(v) / 4.0
+        }
+        let context: [Float] = (0..<16).map { (i: Int) -> Float in
+            let v: Int = (i % 5) - 2
+            return Float(v) / 2.0
+        }
         var params = SamplerParameters.texSLat
         params.steps = 1
 
@@ -173,8 +189,14 @@ final class TextureSLatStageTests: XCTestCase {
             SparseCoordinate(batch: 0, x: 1, y: 1, z: 1),
             SparseCoordinate(batch: 0, x: 2, y: 1, z: 1),
         ]
-        let row0: [Float] = (0..<32).map { Float($0 % 9 - 4) / 4 }
-        let row1: [Float] = (0..<32).map { Float(($0 * 3) % 9 - 4) / 4 }
+        let row0: [Float] = (0..<32).map { (i: Int) -> Float in
+            let v: Int = (i % 9) - 4
+            return Float(v) / 4.0
+        }
+        let row1: [Float] = (0..<32).map { (i: Int) -> Float in
+            let v: Int = ((i * 3) % 9) - 4
+            return Float(v) / 4.0
+        }
         let shapeSLat = SparseTensor(coordinates: coords, features: [row0, row1])
         let texSLat = SparseTensor(coordinates: coords, features: [row1, row0])
 
@@ -590,9 +612,18 @@ final class TextureSLatStageTests: XCTestCase {
         try saveSparseDecoder(texConfig, to: texDecURL)
 
         let coords = MLXArray([Int32(0), 1, 1, 1, 0, 2, 1, 1], [2, 4])
-        let shapeFeatsValues: [Float] = (0..<64).map { Float($0 % 7 - 3) / 4 }
-        let noiseValues: [Float] = (0..<64).map { Float($0 % 9 - 4) / 4 }
-        let condValues: [Float] = (0..<16).map { Float($0 % 5 - 2) / 2 }
+        let shapeFeatsValues: [Float] = (0..<64).map { (i: Int) -> Float in
+            let v: Int = (i % 7) - 3
+            return Float(v) / 4.0
+        }
+        let noiseValues: [Float] = (0..<64).map { (i: Int) -> Float in
+            let v: Int = (i % 9) - 4
+            return Float(v) / 4.0
+        }
+        let condValues: [Float] = (0..<16).map { (i: Int) -> Float in
+            let v: Int = (i % 5) - 2
+            return Float(v) / 2.0
+        }
         let shapeFeats = MLXArray(shapeFeatsValues, [2, 32])
         let sampleInput = root.appendingPathComponent("sample_in.safetensors")
         try save(arrays: [
@@ -662,7 +693,10 @@ final class TextureSLatStageTests: XCTestCase {
     func testPackAttributeRowsPerformanceAtScale() {
         let rows = 2_000_000
         let channels = 6
-        let flat = (0..<(rows * channels)).map { Float($0 % 251) / 251 }
+        let flat: [Float] = (0..<(rows * channels)).map { (i: Int) -> Float in
+            let v: Int = i % 251
+            return Float(v) / 251.0
+        }
         let start = Date()
         let packed = TextureSLatStage.packAttributeRows(flat: flat, channels: channels)
         let elapsed = Date().timeIntervalSince(start)

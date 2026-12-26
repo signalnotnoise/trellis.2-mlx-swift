@@ -26,8 +26,9 @@ final class QuantizedFlowTests: XCTestCase {
     ) -> [String: MLXArray] {
         var weights: [String: MLXArray] = [:]
         for (key, value) in model.parameters().flattened() {
-            let data = (0..<value.size).map { index in
-                Float(((index * 17 + key.count * 13) % 41) - 20) / 64
+            let data: [Float] = (0..<value.size).map { (index: Int) -> Float in
+                let v: Int = ((index * 17 + key.count * 13) % 41) - 20
+                return Float(v) / 64.0
             }
             weights[sourceKey(key)] = MLXArray(data, value.shape).asType(.bfloat16)
         }
@@ -105,13 +106,20 @@ final class QuantizedFlowTests: XCTestCase {
     /// full-model parity checks below allow for cross-layer amplification.
     func testQuantizedLinearMatchesDequantizedLinear() throws {
         let input = 64, output = 192
-        let weightValues = (0..<(output * input)).map { index in
-            Float(((index * 17 + 39) % 41) - 20) / 64
+        let weightValues: [Float] = (0..<(output * input)).map { (index: Int) -> Float in
+            let v: Int = ((index * 17 + 39) % 41) - 20
+            return Float(v) / 64.0
         }
         let weight = MLXArray(weightValues, [output, input]).asType(.bfloat16)
-        let biasValues = (0..<output).map { index in Float((index * 7) % 11 - 5) / 16 }
+        let biasValues: [Float] = (0..<output).map { (index: Int) -> Float in
+            let v: Int = ((index * 7) % 11) - 5
+            return Float(v) / 16.0
+        }
         let bias = MLXArray(biasValues, [output]).asType(.bfloat16)
-        let xValues = (0..<(2 * 3 * input)).map { index in Float((index * 5 + 3) % 13 - 6) / 8 }
+        let xValues: [Float] = (0..<(2 * 3 * input)).map { (index: Int) -> Float in
+            let v: Int = ((index * 5 + 3) % 13) - 6
+            return Float(v) / 8.0
+        }
         let x = MLXArray(xValues, [2, 3, input]).asType(.bfloat16)
 
         for spec in [QuantizationSpec.q8, .q4] {
@@ -162,10 +170,16 @@ final class QuantizedFlowTests: XCTestCase {
         try bf16Model.load(from: bf16URL)
 
         let noiseCount = 4 * 4 * 4 * 8
-        let noiseValues = (0..<noiseCount).map { (i: Int) -> Float in Float((i * 5 + 3) % 13 - 6) / 8.0 }
+        let noiseValues: [Float] = (0..<noiseCount).map { (i: Int) -> Float in
+            let v: Int = ((i * 5 + 3) % 13) - 6
+            return Float(v) / 8.0
+        }
         let noise = MLXArray(noiseValues, [1, 4, 4, 4, 8])
         let contextCount = 2 * 64
-        let contextValues = (0..<contextCount).map { (i: Int) -> Float in Float((i * 7) % 11 - 5) / 8.0 }
+        let contextValues: [Float] = (0..<contextCount).map { (i: Int) -> Float in
+            let v: Int = ((i * 7) % 11) - 5
+            return Float(v) / 8.0
+        }
         let context = MLXArray(contextValues, [1, 2, 64])
         var params = SamplerParameters.sparseStructure
         params.steps = 2
@@ -239,11 +253,20 @@ final class QuantizedFlowTests: XCTestCase {
             SparseCoordinate(batch: 0, x: 1, y: 2, z: 3),
             SparseCoordinate(batch: 0, x: 3, y: 1, z: 2),
         ]
-        let noiseValues = (0..<12).map { (i: Int) -> Float in Float((i * 5 + 1) % 9 - 4) / 4.0 }
+        let noiseValues: [Float] = (0..<12).map { (i: Int) -> Float in
+            let v: Int = ((i * 5 + 1) % 9) - 4
+            return Float(v) / 4.0
+        }
         let noise = MLXArray(noiseValues, [1, 3, 4])
-        let contextValues = (0..<128).map { (i: Int) -> Float in Float((i * 3) % 7 - 3) / 6.0 }
+        let contextValues: [Float] = (0..<128).map { (i: Int) -> Float in
+            let v: Int = ((i * 3) % 7) - 3
+            return Float(v) / 6.0
+        }
         let context = MLXArray(contextValues, [1, 2, 64])
-        let concatValues = (0..<12).map { (i: Int) -> Float in Float((i * 7) % 11 - 5) / 8.0 }
+        let concatValues: [Float] = (0..<12).map { (i: Int) -> Float in
+            let v: Int = ((i * 7) % 11) - 5
+            return Float(v) / 8.0
+        }
         let concat = MLXArray(concatValues, [1, 3, 4])
 
         // Shape SLat (inChannels == outChannels)
@@ -543,7 +566,10 @@ final class QuantizedFlowTests: XCTestCase {
             var weights: [String: MLXArray] = [:]
             for (paramKey, value) in dec.parameters().flattened() {
                 let name = dec.sourceKey(paramKey)
-                let data: [Float] = (0..<value.size).map { Float(($0 * 7 + name.count) % 19 - 9) / 64 }
+                let data: [Float] = (0..<value.size).map { (i: Int) -> Float in
+                    let v: Int = ((i * 7 + name.count) % 19) - 9
+                    return Float(v) / 64.0
+                }
                 weights[name] = MLXArray(data, value.shape).asType(.float16)
             }
             if cfg.predSubdiv {

@@ -27,14 +27,20 @@ final class ShapeSLatStageTests: XCTestCase {
     private func saveFlow(_ d: SLatFlowModel.Dimensions, to url: URL) throws {
         var tensors: [String: MLXArray] = [:]
         for (name, value) in SLatFlowModel(d).parameters().flattened() {
-            let data = (0..<value.size).map { Float(($0 * 3 + name.count) % 11 - 5) / 64 }
+            let data: [Float] = (0..<value.size).map { (i: Int) -> Float in
+                let v: Int = ((i * 3 + name.count) % 11) - 5
+                return Float(v) / 64.0
+            }
             tensors[SLatFlowModel.sourceKey(name)] = MLXArray(data, value.shape).asType(.bfloat16)
         }
         try save(arrays: tensors, url: url)
     }
 
     func testDenormalizeAndNormalizeRoundTripInFloat32() {
-        let values = (0..<(3 * 32)).map { Float($0 % 17 - 8) / 5 }
+        let values: [Float] = (0..<(3 * 32)).map { (i: Int) -> Float in
+            let v: Int = (i % 17) - 8
+            return Float(v) / 5.0
+        }
         let input = MLXArray(values, [1, 3, 32])
         let denormalized = ShapeSLatStage.denormalize(input, normalization: .shape)
         XCTAssertEqual(denormalized.dtype, .float32)
@@ -152,8 +158,16 @@ final class ShapeSLatStageTests: XCTestCase {
         try saveFlow(flow, to: flowURL)
 
         let canonical = MLXArray([Int32(0), 0, 1, 2, 0, 3, 4, 5], [2, 4])
-        let noise = MLXArray((0..<64).map { Float($0 % 9 - 4) / 4 }, [1, 2, 32])
-        let conditioning = MLXArray((0..<16).map { Float($0 % 5 - 2) / 2 }, [1, 2, 8])
+        let noiseValues: [Float] = (0..<64).map { (i: Int) -> Float in
+            let v: Int = (i % 9) - 4
+            return Float(v) / 4.0
+        }
+        let noise = MLXArray(noiseValues, [1, 2, 32])
+        let conditioningValues: [Float] = (0..<16).map { (i: Int) -> Float in
+            let v: Int = (i % 5) - 2
+            return Float(v) / 2.0
+        }
+        let conditioning = MLXArray(conditioningValues, [1, 2, 8])
         var params = SamplerParameters.shapeSLat
         params.steps = 1
 
@@ -238,7 +252,10 @@ final class ShapeSLatStageTests: XCTestCase {
         var tensors: [String: MLXArray] = [:]
         for (name, value) in decoder.parameters().flattened() {
             let sourceName = decoder.sourceKey(name)
-            let data: [Float] = (0..<value.size).map { Float(($0 * 7 + sourceName.count) % 19 - 9) / 64 }
+            let data: [Float] = (0..<value.size).map { (i: Int) -> Float in
+                let v: Int = ((i * 7 + sourceName.count) % 19) - 9
+                return Float(v) / 64.0
+            }
             tensors[sourceName] = MLXArray(data, value.shape).asType(.float16)
         }
         let subdivBias: [Float] = [0.6, 0.4, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5]
@@ -407,8 +424,14 @@ final class ShapeSLatStageTests: XCTestCase {
         let decoderURL = root.appendingPathComponent("shape_dec.safetensors")
 
         let coords = MLXArray([Int32(0), 1, 1, 1, 0, 2, 1, 1], [2, 4])
-        let noiseValues: [Float] = (0..<64).map { Float($0 % 9 - 4) / 4 }
-        let condValues: [Float] = (0..<16).map { Float($0 % 5 - 2) / 2 }
+        let noiseValues: [Float] = (0..<64).map { (i: Int) -> Float in
+            let v: Int = (i % 9) - 4
+            return Float(v) / 4.0
+        }
+        let condValues: [Float] = (0..<16).map { (i: Int) -> Float in
+            let v: Int = (i % 5) - 2
+            return Float(v) / 2.0
+        }
         var params = SamplerParameters.shapeSLat
         params.steps = 1
         try save(arrays: [
