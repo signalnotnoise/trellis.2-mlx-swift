@@ -311,7 +311,6 @@
    "kind": "module",
    "modules": [
     ".github/workflows/ci.yml",
-    ".github/scripts/ci-workspace.sh",
     ".spi.yml"
    ],
    "entryPoints": [

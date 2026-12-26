@@ -8,21 +8,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  # Default CI lane: runs on GitHub-hosted macos-26 so public PRs and forks
-  # stay green while no repo-level Mac Studio runner is registered on
-  # signalnotnoise/trellis.2-mlx-swift.
   macos:
     name: macOS build and test
     runs-on: macos-26
     timeout-minutes: 90
-    concurrency:
-      group: ci-hosted-${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
 
       - name: Show Xcode and Swift
         run: |
@@ -70,107 +66,9 @@ jobs:
     name: Python converter tests
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    concurrency:
-      group: ci-docs-${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - name: Install converter dependencies
         run: python3 -m pip install --quiet numpy "safetensors>=0.5"
       - name: Run Python converter unit tests
         run: python3 -m unittest scripts/test_convert_weights.py
-
-  # Optional self-hosted Mac Studio lane (HybridMetal / SpatialRig pattern).
-  # Enable by registering a runner labeled [self-hosted, macOS, mac-studio] on
-  # signalnotnoise/trellis.2-mlx-swift, configuring required-reviewer /
-  # branch-policy protection on the `mac-studio` GitHub Environment, and
-  # setting repository variable ENABLE_STUDIO_CI=true.
-  #
-  # Security: never pull_request_target, never check out a fork, exclude
-  # dependabot[bot] PRs, and gate execution on the protected `mac-studio`
-  # environment so unapproved PR code cannot run on the persistent runner.
-  self-hosted:
-    name: self-hosted (macOS)
-    environment: mac-studio
-    if: >-
-      vars.ENABLE_STUDIO_CI == 'true' &&
-      (github.event_name == 'push' ||
-       (github.event_name == 'pull_request' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        github.event.pull_request.user.login != 'dependabot[bot]' &&
-        github.actor != 'dependabot[bot]'))
-    permissions:
-      contents: read
-    runs-on: [self-hosted, macOS, mac-studio]
-    timeout-minutes: 90
-    concurrency:
-      group: ci-self-hosted-${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: true
-    env:
-      TRELLIS2_RUN_SCOPE: ${{ github.run_id }}-${{ github.run_attempt }}-macOS
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Prepare per-run build directory
-        run: bash .github/scripts/ci-workspace.sh prepare
-
-      - name: Show Xcode, Swift, and Metal toolchain
-        run: |
-          set -euo pipefail
-          xcode-select -p
-          xcodebuild -version
-          swift --version
-          xcodebuild -showComponent MetalToolchain
-
-      - name: Build CLI and test
-        run: |
-          set -euo pipefail
-          test -n "$TRELLIS2_DERIVED"
-          export TMPDIR="$TRELLIS2_TMP"
-          export CLANG_MODULE_CACHE_PATH="$TRELLIS2_MODULE_CACHE"
-          xcodebuild build \
-            -scheme TRELLIS2CLI \
-            -destination 'platform=macOS' \
-            -skipPackagePluginValidation \
-            -skipMacroValidation \
-            -derivedDataPath "$TRELLIS2_DERIVED" \
-            -clonedSourcePackagesDirPath "$TRELLIS2_SOURCE_PACKAGES" \
-            -packageCachePath "$TRELLIS2_PACKAGE_CACHE" \
-            CODE_SIGNING_ALLOWED=NO
-          xcodebuild test \
-            -scheme TRELLIS2-Package \
-            -destination 'platform=macOS' \
-            -skipPackagePluginValidation \
-            -skipMacroValidation \
-            -parallel-testing-enabled NO \
-            -derivedDataPath "$TRELLIS2_DERIVED" \
-            -clonedSourcePackagesDirPath "$TRELLIS2_SOURCE_PACKAGES" \
-            -packageCachePath "$TRELLIS2_PACKAGE_CACHE" \
-            CODE_SIGNING_ALLOWED=NO
-
-      - name: Test MLX3D provider
-        run: |
-          set -euo pipefail
-          test -n "$TRELLIS2_PROVIDER_DERIVED"
-          export TMPDIR="$TRELLIS2_TMP"
-          export CLANG_MODULE_CACHE_PATH="$TRELLIS2_MODULE_CACHE"
-          cd Integrations/MLX3D
-          xcodebuild test \
-            -scheme TRELLIS2Integration-Package \
-            -destination 'platform=macOS' \
-            -skipPackagePluginValidation \
-            -skipMacroValidation \
-            -parallel-testing-enabled NO \
-            -derivedDataPath "$TRELLIS2_PROVIDER_DERIVED" \
-            -clonedSourcePackagesDirPath "$TRELLIS2_PROVIDER_SOURCE_PACKAGES" \
-            -packageCachePath "$TRELLIS2_PACKAGE_CACHE" \
-            CODE_SIGNING_ALLOWED=NO
-
-      - name: Clean up per-run files
-        if: always()
-        continue-on-error: true
-        run: bash .github/scripts/ci-workspace.sh cleanup || true

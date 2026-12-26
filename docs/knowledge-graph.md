@@ -197,6 +197,6 @@ flowchart TD
 | Checkpoint mapping, decoder conversion + bundle writing | `scripts/convert_weights.py` (node `weight-converter`) |
 | Converter tests | `scripts/test_convert_weights.py` (node `converter-tests`) |
 | Swift tests + fixtures | `Tests/TRELLIS2RuntimeTests/` (node `swift-tests`) |
-| CI and SPI configuration | `.github/workflows/ci.yml`, `.github/scripts/ci-workspace.sh`, `.spi.yml` (node `ci`) |
+| CI and SPI configuration | `.github/workflows/ci.yml`, `.spi.yml` (node `ci`) |
 | Local test entry point | `run_tests.sh` (node `run-tests-script`) |
 | All prose documentation | Root docs + `docs/` (node `docs`) |

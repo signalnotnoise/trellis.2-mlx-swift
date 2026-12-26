@@ -6,9 +6,7 @@ fix it in the same commit (zero-drift rule, `AGENTS.md`).
 
 ```
 trellis.2-mlx-swift/
-├── .github/
-│   ├── scripts/ci-workspace.sh     # Per-run scratch isolation and cleanup for the self-hosted Mac Studio lane
-│   └── workflows/ci.yml            # Dual-lane CI: hosted macos-26 + Ubuntu converter tests, gated self-hosted Mac Studio lane
+├── .github/workflows/ci.yml        # GitHub-hosted CI: macOS xcodebuild build+test, Ubuntu converter tests
 ├── .gitignore                      # Build products, weights/bundles, exported 3D outputs
 ├── .spi.yml                        # Swift Package Index: TRELLIS2Runtime docs, TRELLIS2-Package schemes
 ├── AGENTS.md                       # Router: identity, xcodebuild rule, architecture, zero-drift rule
@@ -90,7 +88,7 @@ trellis.2-mlx-swift/
 │   ├── convert_weights.py          # Checkpoint mapping (8), manifest v1/v2 writing; decoder conversion, Q4/Q8
 │   └── test_convert_weights.py     # unittest for the mapping, manifest, BF16/FP16 quantization vs MLX
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D40
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D37
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)

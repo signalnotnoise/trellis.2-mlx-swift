@@ -66,11 +66,9 @@ xcodebuild test -scheme TRELLIS2-Package -destination 'platform=macOS' -skipPack
 ```
 
 Plain `swift build` and `swift test` omit MLX's compiled Metal shader
-library (`default.metallib`). CI (`.github/workflows/ci.yml`) runs
-GitHub-hosted (`macos-26`, Xcode 26.5) plus an Ubuntu job running the
-Python converter tests by default, with an optional gated self-hosted
-Mac Studio lane (`.github/scripts/ci-workspace.sh`, `ENABLE_STUDIO_CI=true`).
-CI is the compiler of record.
+library (`default.metallib`). CI (`.github/workflows/ci.yml`) is
+GitHub-hosted (`macos-26`, Xcode 26.5) and is the compiler of record,
+plus an Ubuntu job running the Python converter tests.
 
 ## Architecture layout
 

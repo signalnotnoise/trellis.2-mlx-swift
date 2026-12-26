@@ -559,16 +559,3 @@ microsoft/TRELLIS.2-4B pipeline.json)
 ### D39 — Publish 0.2.0
 
 The remote MLX3DRuntime 0.6.x requirement supersedes D36’s temporary local checkout. Both test schemes resolved 0.6.0.
-
-- **D40 (2026-12-26) Dual-lane CI with optional self-hosted Mac Studio lane.**
-  Supersedes D5's "No self-hosted Studio lane at M0". Keep the default
-  GitHub-hosted `macos-26` (Xcode 26.5) and Ubuntu converter jobs so
-  public PRs and forks stay green while no repo-level Studio runner is
-  registered on `signalnotnoise/trellis.2-mlx-swift`, and add an
-  optional `[self-hosted, macOS, mac-studio]` lane matching the
-  HybridMetal / SpatialRig pattern: isolated per-run scratch directories
-  via `.github/scripts/ci-workspace.sh` under `.trellis2-ci/`, gated on
-  `vars.ENABLE_STUDIO_CI == 'true'`, the protected `mac-studio` GitHub
-  Environment, and same-repo events excluding `dependabot[bot]`. No
-  `sudo` or `xcode-select -s` on the persistent runner, and no
-  `pull_request_target`.
