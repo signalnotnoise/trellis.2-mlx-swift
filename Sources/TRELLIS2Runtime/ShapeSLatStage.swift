@@ -244,6 +244,14 @@ public enum ShapeSLatStage {
         let resolution: Int
     }
 
+    private static func logProfile(_ label: String, start: CFAbsoluteTime, extra: String = "") {
+        guard ProcessInfo.processInfo.environment["TRELLIS2_PROFILE"] == "1" else { return }
+        let elapsed = CFAbsoluteTimeGetCurrent() - start
+        let suffix = extra.isEmpty ? "" : " (\(extra))"
+        let msg = String(format: "[PROFILE] %@: %.3fs%@\n", label, elapsed, suffix)
+        FileHandle.standardError.write(Data(msg.utf8))
+    }
+
     static func runConditioningAndShape(
         image: CGImage,
         checkpoints: ShapePipelineCheckpoints,
@@ -297,6 +305,7 @@ public enum ShapeSLatStage {
 
         // 1. Conditioning: load DINOv3 once inside a local scope.
         try Task.checkCancellation()
+        let dinoStart = CFAbsoluteTimeGetCurrent()
         let (cond512, cond1024): (MLXArray, MLXArray?) = try {
             let pixels512 = try ConditioningImage.prepare(image, imageSize: 512, removeBackground: removeBackground)
             let pixels1024: MLXArray? = pipelineType == .resolution512
@@ -322,9 +331,11 @@ public enum ShapeSLatStage {
             return (tokens512, tokens1024)
         }()
         Memory.clearCache()
+        logProfile("1_dinov3_cond", start: dinoStart)
 
         // 2. Sparse structure: flow and decoder run in separate scopes.
         try Task.checkCancellation()
+        let ssFlowStart = CFAbsoluteTimeGetCurrent()
         let sparseLatent: MLXArray = try {
             let model = SparseStructureFlowModel(sparseFlowDimensions)
             try model.load(from: checkpoints.sparseStructureFlow)
@@ -336,7 +347,9 @@ public enum ShapeSLatStage {
             )
         }()
         Memory.clearCache()
+        logProfile("2a_sparse_flow", start: ssFlowStart)
         try Task.checkCancellation()
+        let ssDecStart = CFAbsoluteTimeGetCurrent()
         let ssRes = sparseGridResolutionOverride ?? pipelineType.sparseStructureResolution
         let ssCoords: SparseTensor = try {
             let model = try SparseStructureStage.load(
@@ -347,6 +360,7 @@ public enum ShapeSLatStage {
             )
         }()
         Memory.clearCache()
+        logProfile("2b_sparse_decode", start: ssDecStart, extra: "coords=\(ssCoords.coordinates.count)")
         guard !ssCoords.coordinates.isEmpty else {
             throw TRELLIS2Error.invalidConfiguration(
                 reason: "sparse structure decoded zero occupied coordinates"
@@ -388,24 +402,40 @@ public enum ShapeSLatStage {
         switch pipelineType {
         case .resolution512:
             finalCoords = ssCoords.coordinates
+            let t3a = CFAbsoluteTimeGetCurrent()
             finalFeats = try sampleSLat(
                 flowURL: flow512URL!, coordinates: finalCoords, context: cond512, seed: configuration.seed
+            )
+            logProfile(
+                "3a_shape_slat_512", start: t3a,
+                extra: "tokens=\(ssCoords.coordinates.count), steps=\(configuration.shapeSLatSampler.steps), cfg=\(configuration.shapeSLatSampler.guidanceStrength)"
             )
             finalResolution = 512
         case .resolution1024:
             finalCoords = ssCoords.coordinates
+            let t3c = CFAbsoluteTimeGetCurrent()
             finalFeats = try sampleSLat(
                 flowURL: flow1024URL!, coordinates: finalCoords, context: cond1024!, seed: configuration.seed
             )
+            logProfile(
+                "3c_shape_slat_1024", start: t3c,
+                extra: "tokens=\(finalCoords.count), steps=\(configuration.shapeSLatSampler.steps), cfg=\(configuration.shapeSLatSampler.guidanceStrength)"
+            )
             finalResolution = 1024
         case .cascade1024, .cascade1536:
+            let t3a = CFAbsoluteTimeGetCurrent()
             let lrFeats = try sampleSLat(
                 flowURL: flow512URL!,
                 coordinates: ssCoords.coordinates,
                 context: cond512,
                 seed: configuration.seed
             )
+            logProfile(
+                "3a_shape_slat_512", start: t3a,
+                extra: "tokens=\(ssCoords.coordinates.count), steps=\(configuration.shapeSLatSampler.steps), cfg=\(configuration.shapeSLatSampler.guidanceStrength)"
+            )
             try Task.checkCancellation()
+            let t3b = CFAbsoluteTimeGetCurrent()
             let hrCoords: [SparseCoordinate] = try {
                 let decoder = FlexiDualGridDecoder(configuration: shapeDecoderConfig)
                 try decoder.load(from: checkpoints.shapeSLatDecoder)
@@ -425,11 +455,17 @@ public enum ShapeSLatStage {
             )
             finalCoords = quantized.coordinates.coordinates
             finalResolution = quantized.resolution
+            logProfile("3b_cascade_upsample", start: t3b, extra: "hr_tokens=\(finalCoords.count)")
+            let t3c = CFAbsoluteTimeGetCurrent()
             finalFeats = try sampleSLat(
                 flowURL: flow1024URL!,
                 coordinates: finalCoords,
                 context: cond1024!,
                 seed: configuration.seed &+ 1
+            )
+            logProfile(
+                "3c_shape_slat_1024", start: t3c,
+                extra: "tokens=\(finalCoords.count), steps=\(configuration.shapeSLatSampler.steps), cfg=\(configuration.shapeSLatSampler.guidanceStrength)"
             )
         }
 

@@ -20,7 +20,7 @@ private func printUsage() {
       TRELLIS2CLI --sample-tex-slat <flow.safetensors> <inputs.safetensors> <tex_slat.safetensors>
       TRELLIS2CLI --decode-tex-slat <shape-decoder.safetensors> <tex-decoder.safetensors> <inputs.safetensors> <pbr.safetensors> [--resolution N]
       TRELLIS2CLI --export-glb <pbr.safetensors> <output.glb> [--resolution N] [--mode vertex|texture] [--texture-size N] [--up-axis y|native]
-      TRELLIS2CLI --generate <bundle_dir> <dino.safetensors> <cutout.png> <output.glb> [--seed N] [--pipeline 512|1024|1024_cascade|1536_cascade] [--mode vertex|texture] [--texture-size N] [--up-axis y|native]
+      TRELLIS2CLI --generate <bundle_dir> <dino.safetensors> <cutout.png> <output.glb> [--seed N] [--pipeline 512|1024|1024_cascade|1536_cascade] [--shape-steps N] [--shape-cfg F] [--mode vertex|texture] [--texture-size N] [--up-axis y|native]
       TRELLIS2CLI --version | --help
 
     OPTIONS:
@@ -52,11 +52,18 @@ private func printUsage() {
                             into `vertices`, `faces`, `voxel_coords`, and 6ch PBR `voxel_attrs`.
       --export-glb          Export a `--decode-tex-slat` safetensors file to a glTF 2.0 binary `.glb`.
       --generate            Run the full 8-checkpoint bundle + external DINOv3 image-to-GLB pipeline.
+                            Automatically loads sampler defaults from <bundle_dir>/pipeline.json
+                            when present (CLI flags override loaded values).
+      --shape-steps N       Override shape SLat sampler step count for --generate (default: pipeline.json or 12).
+      --shape-cfg F         Override shape SLat CFG guidance strength for --generate (default: pipeline.json or 7.5).
       --mode vertex|texture Material encoding for --export-glb or --generate (default vertex).
       --texture-size N      Atlas resolution in 16...8192 for --mode texture (default 1024).
       --up-axis y|native    Output axis orientation for --export-glb or --generate (default y).
       --version             Print the TRELLIS2Runtime version.
       --help, -h            Print this help.
+
+    ENVIRONMENT:
+      TRELLIS2_PROFILE=1    Print per-stage wall-clock timing breakdown to stderr for --generate.
 
     Opaque images require external cutout preparation. Flow and sparse U-Net decoder checkpoints support full precision and affine Q4/Q8 (bundle v1/v2).
     """
@@ -214,6 +221,21 @@ case "--export-glb", "--generate":
         exit(2)
     }
     var config = TRELLIS2Configuration.upstreamDefault
+    if isGenerate {
+        let pipelineURL = URL(fileURLWithPath: arguments[1]).appendingPathComponent("pipeline.json")
+        if FileManager.default.fileExists(atPath: pipelineURL.path) {
+            do {
+                let data = try Data(contentsOf: pipelineURL)
+                let manifest = try PipelineManifest.decode(from: data)
+                config.sparseStructureSampler = manifest.sparseStructureSampler.params
+                config.shapeSLatSampler = manifest.shapeSLatSampler.params
+                config.texSLatSampler = manifest.texSLatSampler.params
+            } catch {
+                stderrPrint("error: failed to load pipeline.json at \(pipelineURL.path): \(error)")
+                exit(1)
+            }
+        }
+    }
     var resolution = 1024
     var mode = "vertex"
     var textureSize = 1024
@@ -229,6 +251,10 @@ case "--export-glb", "--generate":
             config.seed = seed
         } else if flag == "--pipeline", isGenerate, let pipeline = TRELLIS2PipelineType(rawValue: value) {
             config.pipelineType = pipeline
+        } else if flag == "--shape-steps", isGenerate, let steps = Int(value), steps > 0 {
+            config.shapeSLatSampler.steps = steps
+        } else if flag == "--shape-cfg", isGenerate, let cfg = Double(value), cfg.isFinite, cfg >= 0 {
+            config.shapeSLatSampler.guidanceStrength = cfg
         } else if flag == "--resolution", !isGenerate, let res = Int(value), res > 0 {
             resolution = res
         } else if flag == "--mode", value == "vertex" || value == "texture" {
@@ -256,8 +282,18 @@ case "--export-glb", "--generate":
         materialMode: mode == "texture" ? .bakedTextures(textureSize: textureSize) : .vertexColors
     )
     do {
+        let profileEnabled = ProcessInfo.processInfo.environment["TRELLIS2_PROFILE"] == "1"
         let data: Data
         if isGenerate {
+            if profileEnabled {
+                stderrPrint(
+                    "[CONFIG] pipeline=\(config.pipelineType.rawValue) seed=\(config.seed) "
+                        + "ss_steps=\(config.sparseStructureSampler.steps) "
+                        + "shape_steps=\(config.shapeSLatSampler.steps) "
+                        + "shape_cfg=\(config.shapeSLatSampler.guidanceStrength) "
+                        + "tex_steps=\(config.texSLatSampler.steps)"
+                )
+            }
             let runtime = try TRELLIS2Runtime(
                 bundleURL: URL(fileURLWithPath: arguments[1]),
                 conditionerURL: URL(fileURLWithPath: arguments[2]),
@@ -265,7 +301,15 @@ case "--export-glb", "--generate":
             )
             let imageData = try Data(contentsOf: URL(fileURLWithPath: arguments[3]))
             let result = try runtime.generate(imageData: imageData)
+            let exportStart = CFAbsoluteTimeGetCurrent()
             data = try GLBExporter.encode(result, options: options)
+            if profileEnabled {
+                let elapsed = CFAbsoluteTimeGetCurrent() - exportStart
+                stderrPrint(String(
+                    format: "[PROFILE] 6_glb_export: %.3fs (vertices=%d, faces=%d, glb_bytes=%d)",
+                    elapsed, result.vertices.count, result.faces.count, data.count
+                ))
+            }
         } else {
             data = try TextureSLatDiagnostics.exportGLB(
                 input: URL(fileURLWithPath: arguments[1]),

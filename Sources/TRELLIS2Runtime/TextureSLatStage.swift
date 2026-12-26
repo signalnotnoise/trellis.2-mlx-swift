@@ -456,6 +456,7 @@ public enum TextureSLatStage {
         )
 
         // Texture SLat flow scope (reuses conditioning tokens already evaluated).
+        let texFlowStart = CFAbsoluteTimeGetCurrent()
         let texFeatures: MLXArray = try {
             try Task.checkCancellation()
             let texFlow = SLatFlowModel(texFlowDimensions)
@@ -485,6 +486,10 @@ public enum TextureSLatStage {
             return denorm
         }()
         Memory.clearCache()
+        logProfile(
+            "4_tex_slat", start: texFlowStart,
+            extra: "tokens=\(shape.shapeSLat.count), steps=\(configuration.texSLatSampler.steps)"
+        )
 
         return try decodeLoaded(
             coordinates: shape.shapeSLat.coordinates,
@@ -502,6 +507,14 @@ public enum TextureSLatStage {
 
     // MARK: - Helpers
 
+    private static func logProfile(_ label: String, start: CFAbsoluteTime, extra: String = "") {
+        guard ProcessInfo.processInfo.environment["TRELLIS2_PROFILE"] == "1" else { return }
+        let elapsed = CFAbsoluteTimeGetCurrent() - start
+        let suffix = extra.isEmpty ? "" : " (\(extra))"
+        let msg = String(format: "[PROFILE] %@: %.3fs%@\n", label, elapsed, suffix)
+        FileHandle.standardError.write(Data(msg.utf8))
+    }
+
     private static func decodeLoaded(
         coordinates: [SparseCoordinate],
         shapeFeatures: MLXArray,
@@ -516,6 +529,7 @@ public enum TextureSLatStage {
     ) throws -> MeshWithVoxel {
         // Scope A: shape decoder emits mesh and subdivision masks, then releases.
         try Task.checkCancellation()
+        let shapeDecStart = CFAbsoluteTimeGetCurrent()
         let shapeDecoded: FlexiDualGridDecoder.DecodedMesh = try {
             let decoder = FlexiDualGridDecoder(configuration: shapeConfig)
             try decoder.load(from: shapeDecoderURL)
@@ -528,9 +542,14 @@ public enum TextureSLatStage {
             )
         }()
         Memory.clearCache()
+        logProfile(
+            "5a_shape_decode", start: shapeDecStart,
+            extra: "verts=\(shapeDecoded.mesh.vertices.count), faces=\(shapeDecoded.mesh.faces.count)"
+        )
 
         // Scope B: texture decoder consumes shape subdivisions and scales raw * 0.5 + 0.5 in FP32.
         try Task.checkCancellation()
+        let texDecStart = CFAbsoluteTimeGetCurrent()
         let channels = texConfig.outChannels
         let (voxelCoords, attrRows): ([SparseCoordinate], [[Float]]) = try {
             let decoder = SparseUnetVaeDecoder(texConfig)
@@ -556,6 +575,7 @@ public enum TextureSLatStage {
             return (decoded.coordinates, rows)
         }()
         Memory.clearCache()
+        logProfile("5b_tex_decode", start: texDecStart, extra: "voxels=\(voxelCoords.count)")
 
         return MeshWithVoxel(
             vertices: shapeDecoded.mesh.vertices,
