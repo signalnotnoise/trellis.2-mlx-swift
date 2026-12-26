@@ -127,6 +127,7 @@ flowchart TD
   facade --> mesh
   provider["mlx3d-provider"] --> facade
   provider --> mesh
+  provider --> vsamp
   ci --> provider
   run --> provider
   cli --> diag["sparse-diagnostics"]
@@ -187,7 +188,7 @@ flowchart TD
 | pipeline.json decoding, bundle manifest v1/v2 + QuantizationSpec + check | `Sources/TRELLIS2Runtime/PipelineManifest.swift` (node `pipeline-manifest`) |
 | Mesh / MeshWithVoxel / PBR layout | `Sources/TRELLIS2Runtime/Mesh.swift` (node `mesh`) |
 | Facade, bundle-validating init, generate stub | `Sources/TRELLIS2Runtime/TRELLIS2Runtime.swift` (node `runtime-facade`) |
-| Optional MLX3D adapter and tests | `Integrations/MLX3D/` (node `mlx3d-provider`) |
+| MLX3D provider product and its tests | `Sources/TRELLIS2Provider/` + `Integrations/MLX3D/` tests (node `mlx3d-provider`) |
 | Direct and staged sparse CLI exports | `Sources/TRELLIS2Runtime/SparseStructureDiagnostics.swift` (node `sparse-diagnostics`) |
 | Manual DINOv3 token comparison | `scripts/compare_conditioner.py` (node `conditioner-comparison`) |
 | Paired sampler builds, schedule restarts, per-build step replay, BF16/FP32 block replay, FP32-GELU MPS fix and `--fp32-reference` gold standard | `scripts/compare_sparse_flow.py` (node `flow-comparison`) |

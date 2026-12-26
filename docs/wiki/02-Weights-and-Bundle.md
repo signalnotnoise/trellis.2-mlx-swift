@@ -51,21 +51,39 @@ specs are validated (affine mode only, `bits` 4 or 8, `groupSize` 32, 64, or
 128). Model identity (key, file, source repository, source stem) is unchanged
 between versions, so v1 bundles keep working untouched.
 
-Quantization applies **only to the five BF16 flow checkpoints**, and within
-each of those only to the seven linear projections inside each transformer
+Quantization has two scopes, recorded in each checkpoint's header.
+`transformer_blocks` covers the five BF16 flow checkpoints, and within
+each of those only the seven linear projections inside each transformer
 block (`self_attn.to_qkv/to_out`, `cross_attn.to_q/to_kv/to_out`,
-`mlp.mlp.0/2`). Everything else — norms, biases, `t_embedder`,
-`adaLN_modulation`, input/output layers, all three decoders, and the external
-DINOv3 conditioner — stays full precision. The three FP16 decoders are **not**
-quantized; that is planned M4.2 work, and the converter raises
-`NotImplementedError` if asked. Each quantized checkpoint is also
-self-describing: its safetensors header carries `quantization_mode`,
-`quantization_bits`, `quantization_group_size`, and `quantization_scope`
-(`transformer_blocks`), and the Swift loader refuses partial or unsupported
-metadata, stray `.scales`/`.biases` tensors, and FP32 diagnostic promotion of
-quantized files. Packed weights are `uint32`; scales and biases stay BF16.
-A 30-block quantized flow checkpoint therefore holds 1060 tensors
-(640 baseline + 30 × 7 × scales/biases).
+`mlp.mlp.0/2`); flow norms, biases, `t_embedder`, `adaLN_modulation`,
+and input/output layers stay BF16. `sparse_unet_decoder` (M4.2) covers
+the two FP16 sparse U-Net decoders: every `SparseConv3d` kernel
+(flattened `(kernelIndex, outChannel)` to `[27·Co, Ci]`) plus the MLP
+and `to_subdiv` linears, while decoder norms, biases, `from_latent`,
+and the FP32-projected `output_layer` stay FP16. The FLiTo
+sparse-structure decoder and the external DINOv3 conditioner are never
+quantized, so a `--quantize` bundle carries the spec on 7 of its 8
+entries. Each quantized checkpoint is self-describing: its safetensors
+header carries `quantization_mode`, `quantization_bits`,
+`quantization_group_size`, and `quantization_scope`, and the Swift
+loaders refuse partial or unsupported metadata, the other scope's
+files, stray `.scales`/`.biases` tensors, and FP32 diagnostic
+promotion of quantized files. Packed weights are `uint32`; scales and
+biases keep the checkpoint's own float dtype (BF16 flows, FP16
+decoders). Tensor counts when quantized: 1060 per 30-block flow
+(640 baseline + 30 × 7 × scales/biases), 508 shape decoder
+(292 + 108 × 2), and 492 texture decoder (284 + 104 × 2).
+
+**Published Q8 bundle (D34/D35).** The production-validated Q8
+bundle is published at Hugging Face repo `signalNotNoise/trellis2-mlx`,
+revision `c2856a15023b301726720d975f757f2ea4d00e35` (16 files,
+8,106,912,534 bytes including README/LICENSE/NOTICE and a
+`checksums.sha256` covering every other file). Consumers should pin
+that revision and verify digests, as Mesquette's
+`HFBundleDownloader.trellis2Revision` does. DINOv3 is deliberately
+absent from the repo: it is Meta-gated, and each user downloads it
+from `facebook/dinov3-vitl16-pretrain-lvd1689m` with their own
+approved account.
 
 ## Conversion status
 
@@ -76,13 +94,17 @@ nonfinite results before replacing the destination. Other payloads
 raise NotImplementedError.
 
 For M4 the converter also validates the five flow checkpoints (strict BF16
-name/shape layout) and the shape/texture decoders (FP16 pass-through), and can
-quantize flows with `--quantize {4,8} --group-size {32,64,128}` for a whole
-bundle or `--quantize-flow SRC DST --key <flow key>` for one file. The
-quantizer is pure NumPy (no MLX or PyTorch at conversion time) and writes the
-MLX `QuantizedLinear` packed layout; the Python tests verify it against
-MLX's own `quantized_matmul` when MLX is installed. Writing a quantized
-bundle sets `formatVersion: 2` and records the spec per flow entry.
+name/shape layout) and the shape/texture decoders (FP16), and can
+quantize flows and sparse U-Net decoders with
+`--quantize {4,8} --group-size {32,64,128}` for a whole bundle or
+`--quantize-flow SRC DST --key <flow key>` /
+`--quantize-decoder SRC DST --key <decoder key>` for one file. The
+quantizer is pure NumPy (no MLX or PyTorch at conversion time, one shared
+affine core for BF16 and FP16 sources) and writes the MLX packed layout;
+the Python tests verify both dtypes against MLX's own `quantized_matmul`
+when MLX is installed. Writing a quantized bundle sets
+`formatVersion: 2` and records the spec per flow/decoder entry (never on
+the sparse-structure decoder entry).
 
 Both `shape_dec_next_dc_f16c32_fp16.safetensors` (292 FP16 tensors) and
 `tex_dec_next_dc_f16c32_fp16.safetensors` (284 FP16 tensors) already ship
@@ -90,7 +112,10 @@ in `FlexGEMM` `[Co, 3, 3, 3, Ci]` layout and load directly through
 `SparseUnetVaeDecoder.load(from:)` with zero weight conversion required.
 Strict loading verifies exact key translation (`from_latent`,
 `output_layer`, `blocks.<i>.<j>.*`, and `to_subdiv` on shape), FP16
-dtype, exact shapes, and no unexpected keys.
+dtype, exact shapes, and no unexpected keys. The same loader accepts
+converted `sparse_unet_decoder`-scope files (508/492 tensors), swapping
+convs and MLP/`to_subdiv` linears to their quantized forms to match the
+header; originals keep loading untouched.
 
 ## Image to coordinates
 
@@ -248,5 +273,5 @@ types and shapes. FP32 promotion happens in memory for diagnostics only.
 
 TRELLIS.2 weights are MIT (Microsoft). DINOv3 and RMBG-2.0 are **not**
 part of the 8-checkpoint bundle and keep their own licenses — see
-`NOTICE`. Quantized bundles (formatVersion 2, flows only) landed in M4; they
+`NOTICE`. Quantized bundles (formatVersion 2; flows and sparse U-Net decoders) landed in M4; they
 carry the same MIT terms as the BF16 originals they derive from.

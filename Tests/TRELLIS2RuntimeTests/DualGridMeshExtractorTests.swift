@@ -205,4 +205,41 @@ final class DualGridMeshExtractorTests: XCTestCase {
         XCTAssertThrowsError(try DualGridMeshExtractor.fillHoles(goodMesh, maxHolePerimeter: -1))
         XCTAssertThrowsError(try DualGridMeshExtractor.fillHoles(goodMesh, maxHolePerimeter: .nan))
     }
+
+    /// Scale guard for the post-decode tail: a solid 48³ block exercises the
+    /// coordinate lookup, quad emission, and hole-filling edge accounting at a
+    /// representative fraction of production mesh sizes.
+    func testExtractAndFillHolesPerformanceAtScale() throws {
+        let side = 48
+        var coordinates: [SparseCoordinate] = []
+        coordinates.reserveCapacity(side * side * side)
+        for x in 0..<side {
+            for y in 0..<side {
+                for z in 0..<side {
+                    coordinates.append(SparseCoordinate(batch: 0, x: Int32(x), y: Int32(y), z: Int32(z)))
+                }
+            }
+        }
+        let dualVertices = [Float](repeating: 0.5, count: coordinates.count * 3)
+        let intersected = [Bool](repeating: true, count: coordinates.count * 3)
+        let splitWeights = [Float](repeating: 1, count: coordinates.count)
+
+        let extractStart = Date()
+        let mesh = try DualGridMeshExtractor.extract(
+            coordinates: coordinates, dualVertices: dualVertices, intersected: intersected,
+            splitWeights: splitWeights, gridSize: 64
+        )
+        let extractElapsed = Date().timeIntervalSince(extractStart)
+        XCTAssertEqual(mesh.vertices.count, coordinates.count)
+        XCTAssertGreaterThan(mesh.faces.count, 100_000)
+
+        let fillStart = Date()
+        let filled = try DualGridMeshExtractor.fillHoles(mesh, maxHolePerimeter: 3e-2)
+        let fillElapsed = Date().timeIntervalSince(fillStart)
+        XCTAssertEqual(filled.faces.count, mesh.faces.count)
+
+        print("DualGridPerf coords=\(coordinates.count) faces=\(mesh.faces.count) extract=\(extractElapsed)s fillHoles=\(fillElapsed)s")
+        XCTAssertLessThan(extractElapsed, 60, "extraction scale guard")
+        XCTAssertLessThan(fillElapsed, 60, "fillHoles scale guard")
+    }
 }

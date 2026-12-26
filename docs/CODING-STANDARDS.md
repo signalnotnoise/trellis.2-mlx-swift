@@ -51,13 +51,17 @@ and learned final norm. It transposes patch kernels and promotes weights
 to float32 before the strict update. The encoder stays local to its call.
 
 Sparse flow maps upstream names to MLXNN paths, requires BF16 tensors
-and verifies all shapes before update. Quantized flow checkpoints
-(bundle v2, D28) are the one dtype extension: the seven in-block
-projections arrive as packed `uint32` weights with BF16 `.scales` and
-`.biases`, every other tensor stays BF16, and the same strict verify
-set applies after blocks swap to `QuantizedLinear`. A checkpoint whose
-header quantization metadata is partial, unsupported, or contradicted
-by its tensors is rejected, never partially loaded. No production model is shared
+and verifies all shapes before update. Quantized checkpoints
+(bundle v2, D28/D30) are the one dtype extension: in-block flow
+projections and sparse U-Net conv kernels / MLP linears arrive as
+packed `uint32` weights with `.scales` and `.biases` in the
+checkpoint's own float dtype, every other tensor keeps its original
+dtype, and the same strict verify set applies after modules swap to
+their quantized forms. Each loader accepts only its own header scope
+(`transformer_blocks` for flows, `sparse_unet_decoder` for sparse
+U-Net decoders). A checkpoint whose header quantization metadata is
+partial, unsupported, or contradicted by its tensors is rejected,
+never partially loaded. No production model is shared
 between sampling calls. The standalone decoder verifies key, shape and per-key dtype before the
 strict MLXNN update. Bundle presence validation alone never loads tensors.
 

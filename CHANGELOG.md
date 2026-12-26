@@ -4,12 +4,14 @@ All notable changes to `trellis.2-mlx-swift` are documented in this file.
 
 ## [Unreleased]
 
-Nothing yet.
+## [0.2.0] - 2026-12-26
 
-## [0.1.0] - Unreleased (M0)
+- Export sampled color, metallic, roughness and opacity through TRELLIS2Provider using MLX3DRuntime 0.6.x.
+- Report generation progress across sampling, decoding and extraction. Support per-request seed and pipeline selection.
+- Accelerate sparse neighbor indexing, reduce temporary hole-filling storage and streamline material packing. Add reference comparisons across coordinate orderings and bounds.
+- Model weights and the separately gated DINOv3 conditioner remain external.
 
-M0 is a scaffold release in preparation; it has not been tagged or
-published. Generation is **not** implemented.
+## [0.1.0] - Initial scaffold
 
 ### Added
 - SwiftPM package `TRELLIS2` (swift-tools 6.3, macOS 14 / iOS 17 /

@@ -6,9 +6,11 @@ import MLXNN
 /// `trellis2.models.sparse_unet_vae.SparseUnetVaeDecoder`.
 ///
 /// Loads original FP16 `FlexGEMM`-layout checkpoints directly with zero weight
-/// conversion. Shared by both shape (`predSubdiv: true`, 7 output channels,
-/// 292 tensors) and texture (`predSubdiv: false`, 6 output channels, 284 tensors)
-/// decoders. Layer norms and the final output projection execute in FP32;
+/// conversion, or converted affine Q4/Q8 checkpoints in the
+/// `sparse_unet_decoder` scope. Shared by both shape (`predSubdiv: true`,
+/// 7 output channels, 292 FP16 / 508 quantized tensors) and texture
+/// (`predSubdiv: false`, 6 output channels, 284 / 492 tensors) decoders.
+/// Layer norms and the final output projection execute in FP32;
 /// convolution and MLP activations keep the loaded tensor dtype (FP16 by default).
 final class SparseUnetVaeDecoder: Module {
     struct Configuration: Equatable, Sendable {
@@ -50,19 +52,40 @@ final class SparseUnetVaeDecoder: Module {
     }
 
     final class ConvNeXtBlock: Module {
-        let conv: SparseConv3d
+        let channels: Int
+        @ModuleInfo var conv: SparseConv3d
         @ParameterInfo var normWeight: MLXArray
         @ParameterInfo var normBias: MLXArray
-        let mlpIn: Linear
-        let mlpOut: Linear
+        @ModuleInfo var mlpIn: Linear
+        @ModuleInfo var mlpOut: Linear
 
         init(channels: Int) {
-            conv = SparseConv3d(inChannels: channels, outChannels: channels)
+            self.channels = channels
+            _conv.wrappedValue = SparseConv3d(inChannels: channels, outChannels: channels)
             _normWeight.wrappedValue = .ones([channels], dtype: .float16)
             _normBias.wrappedValue = .zeros([channels], dtype: .float16)
-            mlpIn = SparseUnetVaeDecoder.linear(channels, channels * 4)
-            mlpOut = SparseUnetVaeDecoder.linear(channels * 4, channels)
+            _mlpIn.wrappedValue = SparseUnetVaeDecoder.linear(channels, channels * 4)
+            _mlpOut.wrappedValue = SparseUnetVaeDecoder.linear(channels * 4, channels)
             super.init()
+        }
+
+        func applyQuantization(spec: QuantizationSpec) throws {
+            let updates: [(String, Module)] = [
+                ("conv", try SparseConv3d.quantized(inChannels: channels, outChannels: channels, spec: spec)),
+                ("mlpIn", try QuantizedCheckpoint.quantizedLinear(channels, channels * 4, spec: spec, dtype: .float16)),
+                ("mlpOut", try QuantizedCheckpoint.quantizedLinear(channels * 4, channels, spec: spec, dtype: .float16)),
+            ]
+            update(modules: ModuleChildren.unflattened(updates))
+        }
+
+        func resetToFullPrecision() {
+            guard conv.quantization != nil || mlpIn is Quantized else { return }
+            let updates: [(String, Module)] = [
+                ("conv", SparseConv3d(inChannels: channels, outChannels: channels)),
+                ("mlpIn", SparseUnetVaeDecoder.linear(channels, channels * 4)),
+                ("mlpOut", SparseUnetVaeDecoder.linear(channels * 4, channels)),
+            ]
+            update(modules: ModuleChildren.unflattened(updates))
         }
 
         func callAsFunction(_ x: MLXArray, map: SparseConv3d.NeighborMap) -> MLXArray {
@@ -83,9 +106,9 @@ final class SparseUnetVaeDecoder: Module {
         let predSubdiv: Bool
         @ParameterInfo var norm1Weight: MLXArray
         @ParameterInfo var norm1Bias: MLXArray
-        let conv1: SparseConv3d
-        let conv2: SparseConv3d
-        let toSubdiv: Linear?
+        @ModuleInfo var conv1: SparseConv3d
+        @ModuleInfo var conv2: SparseConv3d
+        @ModuleInfo var toSubdiv: Linear?
 
         init(inChannels: Int, outChannels: Int, predSubdiv: Bool) {
             precondition(inChannels % 8 == 0 && outChannels % (inChannels / 8) == 0,
@@ -95,10 +118,36 @@ final class SparseUnetVaeDecoder: Module {
             self.predSubdiv = predSubdiv
             _norm1Weight.wrappedValue = .ones([inChannels], dtype: .float16)
             _norm1Bias.wrappedValue = .zeros([inChannels], dtype: .float16)
-            conv1 = SparseConv3d(inChannels: inChannels, outChannels: outChannels * 8)
-            conv2 = SparseConv3d(inChannels: outChannels, outChannels: outChannels)
-            toSubdiv = predSubdiv ? SparseUnetVaeDecoder.linear(inChannels, 8) : nil
+            _conv1.wrappedValue = SparseConv3d(inChannels: inChannels, outChannels: outChannels * 8)
+            _conv2.wrappedValue = SparseConv3d(inChannels: outChannels, outChannels: outChannels)
+            _toSubdiv.wrappedValue = predSubdiv ? SparseUnetVaeDecoder.linear(inChannels, 8) : nil
             super.init()
+        }
+
+        func applyQuantization(spec: QuantizationSpec) throws {
+            var updates: [(String, Module)] = [
+                ("conv1", try SparseConv3d.quantized(inChannels: inChannels, outChannels: outChannels * 8, spec: spec)),
+                ("conv2", try SparseConv3d.quantized(inChannels: outChannels, outChannels: outChannels, spec: spec)),
+            ]
+            if predSubdiv {
+                updates.append((
+                    "toSubdiv",
+                    try QuantizedCheckpoint.quantizedLinear(inChannels, 8, spec: spec, dtype: .float16)
+                ))
+            }
+            update(modules: ModuleChildren.unflattened(updates))
+        }
+
+        func resetToFullPrecision() {
+            guard conv1.quantization != nil || conv2.quantization != nil || toSubdiv is Quantized else { return }
+            var updates: [(String, Module)] = [
+                ("conv1", SparseConv3d(inChannels: inChannels, outChannels: outChannels * 8)),
+                ("conv2", SparseConv3d(inChannels: outChannels, outChannels: outChannels)),
+            ]
+            if predSubdiv {
+                updates.append(("toSubdiv", SparseUnetVaeDecoder.linear(inChannels, 8)))
+            }
+            update(modules: ModuleChildren.unflattened(updates))
         }
 
         func callAsFunction(
@@ -155,6 +204,20 @@ final class SparseUnetVaeDecoder: Module {
             upBlock = outChannels.map { UpBlock(inChannels: inChannels, outChannels: $0, predSubdiv: predSubdiv) }
             super.init()
         }
+
+        func applyQuantization(spec: QuantizationSpec) throws {
+            for block in convBlocks {
+                try block.applyQuantization(spec: spec)
+            }
+            try upBlock?.applyQuantization(spec: spec)
+        }
+
+        func resetToFullPrecision() {
+            for block in convBlocks {
+                block.resetToFullPrecision()
+            }
+            upBlock?.resetToFullPrecision()
+        }
     }
 
     let configuration: Configuration
@@ -202,10 +265,15 @@ final class SparseUnetVaeDecoder: Module {
                 switch suffix {
                 case ["normWeight"]: translated = ["norm", "weight"]
                 case ["normBias"]: translated = ["norm", "bias"]
+                case ["conv", "quantBiases"]: translated = ["conv", "biases"]
                 case ["mlpIn", "weight"]: translated = ["mlp", "0", "weight"]
                 case ["mlpIn", "bias"]: translated = ["mlp", "0", "bias"]
+                case ["mlpIn", "scales"]: translated = ["mlp", "0", "scales"]
+                case ["mlpIn", "biases"]: translated = ["mlp", "0", "biases"]
                 case ["mlpOut", "weight"]: translated = ["mlp", "2", "weight"]
                 case ["mlpOut", "bias"]: translated = ["mlp", "2", "bias"]
+                case ["mlpOut", "scales"]: translated = ["mlp", "2", "scales"]
+                case ["mlpOut", "biases"]: translated = ["mlp", "2", "biases"]
                 default: translated = suffix
                 }
                 return (["blocks", String(stageIndex), blockIndex] + translated).joined(separator: ".")
@@ -217,8 +285,12 @@ final class SparseUnetVaeDecoder: Module {
                 switch suffix {
                 case ["norm1Weight"]: translated = ["norm1", "weight"]
                 case ["norm1Bias"]: translated = ["norm1", "bias"]
+                case ["conv1", "quantBiases"]: translated = ["conv1", "biases"]
+                case ["conv2", "quantBiases"]: translated = ["conv2", "biases"]
                 case ["toSubdiv", "weight"]: translated = ["to_subdiv", "weight"]
                 case ["toSubdiv", "bias"]: translated = ["to_subdiv", "bias"]
+                case ["toSubdiv", "scales"]: translated = ["to_subdiv", "scales"]
+                case ["toSubdiv", "biases"]: translated = ["to_subdiv", "biases"]
                 default: translated = suffix
                 }
                 return (["blocks", String(stageIndex), blockIndex] + translated).joined(separator: ".")
@@ -227,8 +299,9 @@ final class SparseUnetVaeDecoder: Module {
         return name
     }
 
-    /// Strictly loads an original FP16 sparse U-Net decoder safetensors checkpoint.
-    /// Every parameter key must exist with exact shape and FP16 dtype; extra keys fail.
+    /// Strictly loads an original FP16 or self-describing affine quantized
+    /// (`sparse_unet_decoder` scope) sparse U-Net decoder safetensors checkpoint.
+    /// Every parameter key must exist with exact shape and dtype; extra keys fail.
     func load(from url: URL, promoteForDiagnostics: Bool = false) throws {
         guard url.isFileURL, url.pathExtension == "safetensors" else {
             throw TRELLIS2Error.incompatibleWeights(
@@ -236,17 +309,40 @@ final class SparseUnetVaeDecoder: Module {
             )
         }
         do {
-            var source = try loadArrays(url: url, stream: .cpu)
+            var (source, metadata) = try loadArraysAndMetadata(url: url, stream: .cpu)
+            let quantization = try QuantizedCheckpoint.parse(metadata: metadata)
+            if let quantization {
+                guard !promoteForDiagnostics else {
+                    throw TRELLIS2Error.incompatibleWeights(
+                        reason: "FP32 diagnostic promotion is not supported for quantized sparse decoder checkpoints"
+                    )
+                }
+                guard quantization.scope == .sparseUnetDecoder else {
+                    throw TRELLIS2Error.incompatibleWeights(
+                        reason: "unsupported quantization scope '\(quantization.scope.rawValue)' for sparse decoder"
+                    )
+                }
+                for stage in stages {
+                    try stage.applyQuantization(spec: quantization.spec)
+                }
+            } else {
+                for stage in stages {
+                    stage.resetToFullPrecision()
+                }
+            }
             var mapped: [String: MLXArray] = [:]
             for (key, expected) in parameters().flattened() {
                 let path = sourceKey(key)
+                let expectedDtype: DType = expected.dtype == .uint32 ? .uint32 : .float16
                 guard let value = source.removeValue(forKey: path),
-                      value.shape == expected.shape, value.dtype == .float16 else {
+                      value.shape == expected.shape, value.dtype == expectedDtype else {
                     throw TRELLIS2Error.incompatibleWeights(
-                        reason: "expected FP16 \(path) \(expected.shape)"
+                        reason: "expected \(expectedDtype) \(path) \(expected.shape)"
                     )
                 }
-                mapped[key] = promoteForDiagnostics ? value.asType(.float32) : value
+                mapped[key] = (promoteForDiagnostics && expectedDtype == .float16)
+                    ? value.asType(.float32)
+                    : value
             }
             if let extra = source.keys.sorted().first {
                 throw TRELLIS2Error.incompatibleWeights(
@@ -270,7 +366,8 @@ final class SparseUnetVaeDecoder: Module {
     func decode(
         coordinates: [SparseCoordinate],
         features: MLXArray,
-        guideSubdivisions: [MLXArray]? = nil
+        guideSubdivisions: [MLXArray]? = nil,
+        onStage: ((Int, Int) -> Void)? = nil
     ) throws -> DecodedOutput {
         let upStageCount = stages.compactMap(\.upBlock).count
         if configuration.predSubdiv {
@@ -291,7 +388,8 @@ final class SparseUnetVaeDecoder: Module {
             features: features,
             guideSubdivisions: guideSubdivisions,
             upsampleLimit: upStageCount,
-            stopAtUpsampleLimit: false
+            stopAtUpsampleLimit: false,
+            onStage: onStage
         )
         let normed = MLXFast.layerNorm(result.features.asType(.float32), eps: 1e-5)
         let projectedWeight = outputLayer.weight.asType(.float32).transposed()
@@ -340,7 +438,8 @@ final class SparseUnetVaeDecoder: Module {
         features: MLXArray,
         guideSubdivisions: [MLXArray]?,
         upsampleLimit: Int,
-        stopAtUpsampleLimit: Bool
+        stopAtUpsampleLimit: Bool,
+        onStage: ((Int, Int) -> Void)? = nil
     ) throws -> DecodedOutput {
         guard !coordinates.isEmpty, coordinates.allSatisfy({ $0.batch == 0 }) else {
             throw TRELLIS2Error.invalidConfiguration(
@@ -367,6 +466,7 @@ final class SparseUnetVaeDecoder: Module {
 
         var subdivisions: [MLXArray] = []
         var upsampledCount = 0
+        var completedStages = 0
         for stage in stages {
             if stopAtUpsampleLimit && upsampledCount == upsampleLimit { break }
             for block in stage.convBlocks {
@@ -389,6 +489,8 @@ final class SparseUnetVaeDecoder: Module {
                 upsampledCount += 1
                 try Task.checkCancellation()
             }
+            completedStages += 1
+            onStage?(completedStages, stages.count)
         }
         return DecodedOutput(coordinates: currentCoords, features: h, subdivisions: subdivisions)
     }

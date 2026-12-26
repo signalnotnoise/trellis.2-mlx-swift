@@ -169,4 +169,152 @@ final class SparseConv3dTests: XCTestCase {
             }
         }
     }
+
+    /// Every builder tier must produce exactly the pairs an independent
+    /// dictionary enumeration of all 26 taps produces — the complete ordered
+    /// list of nonempty kernels and both pair arrays, so a dropped or extra
+    /// kernel fails — including first-index duplicate handling.
+    func testNeighborMapTiersMatchDictionaryReference() throws {
+        var coordinates: [SparseCoordinate] = []
+        for x in 0..<5 {
+            for y in 0..<5 {
+                for z in 0..<5 where (x * 7 + y * 3 + z) % 3 != 0 {
+                    coordinates.append(SparseCoordinate(batch: 0, x: Int32(x), y: Int32(y), z: Int32(z)))
+                }
+            }
+        }
+        coordinates.append(coordinates[10]) // duplicate; sort restores canonical order
+        coordinates.sort()
+        // Sorted tier (merge join).
+        assertNeighborMapMatchesDictionary(coordinates)
+        // Packed-key tier (unsorted, in-range): reversed order as a proxy.
+        assertNeighborMapMatchesDictionary(Array(coordinates.reversed()))
+        // Packed-key tier on genuine channel-to-spatial upsample output
+        // (parent-major subindex order).
+        let parents = [
+            SparseCoordinate(batch: 0, x: 1, y: 1, z: 1),
+            SparseCoordinate(batch: 0, x: 1, y: 2, z: 1),
+            SparseCoordinate(batch: 0, x: 2, y: 1, z: 2),
+            SparseCoordinate(batch: 0, x: 4, y: 4, z: 4),
+        ]
+        let maskValues: [Bool] = [
+            true, true, false, true, false, false, true, false,
+            true, false, true, true, false, true, false, false,
+            false, true, true, false, true, false, false, true,
+            true, true, true, true, true, true, true, true,
+        ]
+        let upsampled = try SparseConv3d.NeighborMap.upsample(
+            coordinates: parents,
+            mask: MLXArray(maskValues, [parents.count, 8])
+        )
+        assertNeighborMapMatchesDictionary(upsampled.coordinates)
+        // Packed-key limits: max in-range batch and coordinates; the +1
+        // neighbors at 2048 must be plain misses, not traps or wraps.
+        assertNeighborMapMatchesDictionary([
+            SparseCoordinate(batch: 63, x: 2047, y: 2047, z: 2047),
+            SparseCoordinate(batch: 63, x: 2046, y: 2047, z: 2047),
+            SparseCoordinate(batch: 63, x: 2047, y: 2046, z: 2046),
+            SparseCoordinate(batch: 0, x: 0, y: 0, z: 0),
+        ])
+        // Struct-keyed fallback: unsorted with out-of-packed-range values
+        // (negative and >2047 coordinates, batch beyond 63 present as data).
+        assertNeighborMapMatchesDictionary([
+            SparseCoordinate(batch: 0, x: 5000, y: 0, z: 0),
+            SparseCoordinate(batch: 0, x: 0, y: 0, z: 0),
+            SparseCoordinate(batch: 0, x: -3, y: 0, z: 0),
+            SparseCoordinate(batch: 0, x: 5001, y: 0, z: 0),
+            SparseCoordinate(batch: 0, x: -2, y: 0, z: 0),
+            SparseCoordinate(batch: 70, x: 0, y: 0, z: 0),
+            SparseCoordinate(batch: 70, x: 1, y: 0, z: 0),
+        ])
+    }
+
+    private func assertNeighborMapMatchesDictionary(_ coordinates: [SparseCoordinate]) {
+        var lookup: [SparseCoordinate: Int32] = [:]
+        for (index, coordinate) in coordinates.enumerated() where lookup[coordinate] == nil {
+            lookup[coordinate] = Int32(index)
+        }
+        // Independently enumerate all 26 expected taps.
+        var expected: [(kernelIndex: Int, sources: [Int32], destinations: [Int32])] = []
+        for dx in Int32(-1)...1 {
+            for dy in Int32(-1)...1 {
+                for dz in Int32(-1)...1 {
+                    let kernelIndex = Int((dx + 1) * 9 + (dy + 1) * 3 + (dz + 1))
+                    if kernelIndex == 13 { continue }
+                    var sources: [Int32] = []
+                    var destinations: [Int32] = []
+                    for (destination, coordinate) in coordinates.enumerated() {
+                        let neighbor = SparseCoordinate(
+                            batch: coordinate.batch, x: coordinate.x + dx,
+                            y: coordinate.y + dy, z: coordinate.z + dz
+                        )
+                        if let source = lookup[neighbor] {
+                            sources.append(source)
+                            destinations.append(Int32(destination))
+                        }
+                    }
+                    if !sources.isEmpty {
+                        expected.append((kernelIndex, sources, destinations))
+                    }
+                }
+            }
+        }
+        let map = SparseConv3d.NeighborMap(coordinates: coordinates)
+        XCTAssertEqual(map.count, coordinates.count)
+        XCTAssertEqual(
+            map.offsets.map(\.kernelIndex), expected.map(\.kernelIndex),
+            "complete ordered nonempty kernel list"
+        )
+        for (offset, tap) in zip(map.offsets, expected) {
+            XCTAssertEqual(offset.sourceIndices.asArray(Int32.self), tap.sources, "kernel \(tap.kernelIndex) sources")
+            XCTAssertEqual(offset.destinationIndices.asArray(Int32.self), tap.destinations, "kernel \(tap.kernelIndex) destinations")
+        }
+    }
+
+    /// Scale guard for decoder neighbor-map construction on a 200³ surface shell,
+    /// the per-stage host cost paid by both the shape and texture decoders.
+    func testNeighborMapBuildPerformanceAtScale() throws {
+        let side = 200
+        var coordinates: [SparseCoordinate] = []
+        coordinates.reserveCapacity(6 * side * side)
+        for x in 0..<side {
+            for y in 0..<side {
+                for z in 0..<side
+                where x == 0 || y == 0 || z == 0 || x == side - 1 || y == side - 1 || z == side - 1 {
+                    coordinates.append(SparseCoordinate(batch: 0, x: Int32(x), y: Int32(y), z: Int32(z)))
+                }
+            }
+        }
+        let start = Date()
+        let map = SparseConv3d.NeighborMap(coordinates: coordinates)
+        let elapsed = Date().timeIntervalSince(start)
+        XCTAssertEqual(map.count, coordinates.count)
+        XCTAssertFalse(map.offsets.isEmpty)
+        print("NeighborMapPerf coords=\(coordinates.count) build=\(elapsed)s")
+        XCTAssertLessThan(elapsed, 60, "neighbor-map scale guard")
+
+        // Genuine post-upsample order: children of a 100³ shell emitted by
+        // `NeighborMap.upsample` in parent-major subindex order (packed tier).
+        var parents: [SparseCoordinate] = []
+        for x in 0..<100 {
+            for y in 0..<100 {
+                for z in 0..<100
+                where x == 0 || y == 0 || z == 0 || x == 99 || y == 99 || z == 99 {
+                    parents.append(SparseCoordinate(batch: 0, x: Int32(x), y: Int32(y), z: Int32(z)))
+                }
+            }
+        }
+        let maskValues: [Bool] = (0..<(parents.count * 8)).map { $0 % 3 != 0 }
+        let upsampled = try SparseConv3d.NeighborMap.upsample(
+            coordinates: parents,
+            mask: MLXArray(maskValues, [parents.count, 8])
+        )
+        let upsampleStart = Date()
+        let upsampleMap = SparseConv3d.NeighborMap(coordinates: upsampled.coordinates)
+        let upsampleElapsed = Date().timeIntervalSince(upsampleStart)
+        XCTAssertEqual(upsampleMap.count, upsampled.coordinates.count)
+        XCTAssertFalse(upsampleMap.offsets.isEmpty)
+        print("NeighborMapPerfUpsample coords=\(upsampled.coordinates.count) build=\(upsampleElapsed)s")
+        XCTAssertLessThan(upsampleElapsed, 60, "neighbor-map upsample-order scale guard")
+    }
 }

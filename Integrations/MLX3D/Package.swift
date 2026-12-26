@@ -1,20 +1,20 @@
 // swift-tools-version: 6.3
 import PackageDescription
 
+// Test harness for the TRELLIS2Provider product, which is declared by the
+// root TRELLIS2 package (Sources/TRELLIS2Provider). This nested package
+// exists so provider tests can run without adding an MLX3DRuntime test
+// dependency to TRELLIS2RuntimeTests.
 let package = Package(
     name: "TRELLIS2Integration",
     platforms: [.macOS(.v14), .iOS(.v17), .visionOS(.v1)],
-    products: [.library(name: "TRELLIS2Provider", targets: ["TRELLIS2Provider"])],
+    products: [],
     dependencies: [
         .package(name: "TRELLIS2", path: "../.."),
-        .package(url: "https://github.com/signalnotnoise/mlx-3d-runtime-swift.git",
-                 .upToNextMinor(from: "0.5.0")),
     ],
     targets: [
-        .target(name: "TRELLIS2Provider", dependencies: [
-            .product(name: "TRELLIS2Runtime", package: "TRELLIS2"),
-            .product(name: "MLX3DRuntime", package: "mlx-3d-runtime-swift"),
+        .testTarget(name: "TRELLIS2ProviderTests", dependencies: [
+            .product(name: "TRELLIS2Provider", package: "TRELLIS2"),
         ]),
-        .testTarget(name: "TRELLIS2ProviderTests", dependencies: ["TRELLIS2Provider"]),
     ]
 )

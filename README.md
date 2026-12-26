@@ -4,32 +4,18 @@ Native Swift + MLX port of **Microsoft TRELLIS.2** — the 4B image-to-3D
 model built on the O-Voxel representation and sparse structured latents
 (SLat) with PBR attributes — for Apple Silicon.
 
-## Status — M1 in progress
+## Image-to-mesh generation
 
-The standalone sparse decoder converts a sampled latent into integer voxel
-coordinates. It reuses FLiToRuntime 0.1.1 and has synthetic test coverage.
-The [BF16 sparse flow transformer](docs/wiki/02-Weights-and-Bundle.md#standalone-sparse-flow)
-runs through the MLX Flow-Euler loop with caller-supplied noise and image
-tokens. Tests cover a reduced synthetic model and the production tensor layout. The sparse
-decoder preserves the [original mixed precision](docs/wiki/02-Weights-and-Bundle.md).
-
-The [image-to-coordinate API](docs/wiki/02-Weights-and-Bundle.md#image-to-coordinates)
-combines DINOv3, sparse flow and decoding. It requires separately supplied
-local weights and a foreground cutout callback for opaque images. The [production decoder comparison](docs/wiki/03-Build-CI-and-Testing.md#manual-decoder-comparison)
-uses synthetic latents. The [production flow comparison](docs/wiki/03-Build-CI-and-Testing.md#manual-flow-comparison)
-runs all 12 steps with synthetic or image-derived tokens. The
-[production DINOv3 comparison](docs/wiki/03-Build-CI-and-Testing.md#manual-image-conditioning)
-uses two transparent cutouts. Broader image quality validation remains open.
-
-**Image-to-mesh generation is unavailable.** Both runtime
-generation methods throw `.notYetImplemented(stage: .sparseStructure)`.
-See the [milestones](docs/PLAN.md).
+The runtime supports image conditioning, sparse structure generation, shape and texture sampling, and mesh extraction. Supply converted weights and a separately obtained DINOv3 checkpoint. Use transparent cutouts or supply a background removal callback for opaque images. The provider returns vertex color, metallic, roughness and opacity in the shared mesh format. See the [performance notes](docs/wiki/04-Memory-and-Performance.md) for measured configurations.
 
 ## Experimental MLX3D integration
 
-The [local adapter](Integrations/MLX3D) targets MLX3DRuntime 0.5.x.
-It can register, validate a bundle and route one image to the generation stub.
-Generation remains unavailable. See the [registration example](docs/wiki/01-Architecture-and-Dataflow.md#optional-mlx3d-provider).
+The root package's `TRELLIS2Provider` product
+(`Sources/TRELLIS2Provider/`) targets MLX3DRuntime 0.6.x. Register it
+with an `MLX3DSession`, pass a converted bundle (and the external
+DINOv3 checkpoint as the key's single auxiliary URL), and route one
+image to `TRELLIS2Runtime.generate(image:)`. See the
+[registration example](docs/wiki/01-Architecture-and-Dataflow.md#optional-mlx3d-provider).
 
 ## The upstream pipeline
 
@@ -63,7 +49,7 @@ Default pipeline type is `1024_cascade`; `512`, `1024`, and
 ### Swift Package Manager
 
 ```swift
-.package(url: "https://github.com/signalnotnoise/trellis.2-mlx-swift.git", from: "0.1.0")
+.package(url: "https://github.com/signalnotnoise/trellis.2-mlx-swift.git", from: "0.2.0")
 ```
 
 Then add `.product(name: "TRELLIS2Runtime", package: "trellis.2-mlx-swift")`

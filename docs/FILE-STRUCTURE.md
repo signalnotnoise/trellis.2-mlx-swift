@@ -15,12 +15,11 @@ trellis.2-mlx-swift/
 ├── CONTRIBUTING.md                 # Build/test workflow and coding rules for contributors
 ├── LICENSE                         # MIT, Copyright (c) 2026 Ismael Alex Otero
 ├── NOTICE                          # Upstream attribution; TRELLIS.2 / DINOv3 / RMBG-2.0 licenses separated
-├── Package.swift                   # Package TRELLIS2: TRELLIS2Runtime + TRELLIS2CLI, mlx-swift 0.33.1..<0.34.0
+├── Package.swift                   # Package TRELLIS2: TRELLIS2Runtime + TRELLIS2CLI + TRELLIS2Provider, mlx-swift 0.33.1..<0.34.0
 ├── README.md                       # Overview, M1 status, quickstart, licensing
 ├── run_tests.sh                    # xcodebuild test runner (never swift test — metallib rule)
 ├── Integrations/MLX3D/
-│   ├── Package.swift               # Local adapter package targeting MLX3DRuntime 0.5.x
-│   ├── Sources/TRELLIS2Provider/TRELLIS2Provider.swift         # Session adapter and geometry conversion
+│   ├── Package.swift               # Provider test harness (tests only; product lives in the root package)
 │   └── Tests/TRELLIS2ProviderTests/TRELLIS2ProviderTests.swift # Session and mesh tests
 ├── Sources/
 │   ├── TRELLIS2Runtime/
@@ -29,7 +28,7 @@ trellis.2-mlx-swift/
 │   │   ├── MLXFlowEulerSampler.swift    # Dense float32 sampling and clean-sample guidance rescaling
 │   │   ├── FlowEulerSampler.swift       # Pure-Swift rescaled schedule + guidance-interval math
 │   │   ├── PipelineManifest.swift       # pipeline.json decoding, BundleManifest v1/v2 + QuantizationSpec, bundle check
-│   │   ├── QuantizedCheckpoint.swift    # Self-describing affine Q4/Q8 flow metadata + strict quantized loading
+│   │   ├── QuantizedCheckpoint.swift    # Self-describing affine Q4/Q8 metadata (flow + decoder scopes), strict loading
 │   │   ├── Mesh.swift                   # Mesh / MeshWithVoxel value types, PBR attribute layout
 │   │   ├── ConditioningImage.swift      # Alpha crop, foreground callback and normalized pixels
 │   │   ├── DINOv3Conditioner.swift       # ViT-L/16, 2D RoPE and local checkpoint loading
@@ -39,8 +38,8 @@ trellis.2-mlx-swift/
 │   │   ├── SLatFlowModel.swift         # Sparse-coordinate BF16/Q4/Q8 SLat flow (shape 32ch / tex 64ch)
 │   │   ├── ShapeSLatStage.swift        # Shape SLat sampling and Float32 denormalization
 │   │   ├── ShapeSLatDiagnostics.swift  # Standalone shape SLat safetensors CLI interchange
-│   │   ├── SparseConv3d.swift          # FlexGEMM submanifold 3×3×3 sparse conv and C2S upsampling
-│   │   ├── SparseUnetVaeDecoder.swift  # Direct FP16 sparse U-Net decoder (shape 292 / tex 284)
+│   │   ├── SparseConv3d.swift          # FlexGEMM submanifold 3×3×3 sparse conv (FP16 / Q4-Q8) and C2S upsampling
+│   │   ├── SparseUnetVaeDecoder.swift  # Direct FP16/Q4-Q8 sparse U-Net decoder (shape 292→508 / tex 284→492)
 │   │   ├── FlexiDualGridDecoder.swift  # Dual-grid post-processing and cascade coord quantization
 │   │   ├── DualGridMeshExtractor.swift # Pure-Swift FDG mesh extraction and manifold hole filling
 │   │   ├── SparseVoxelSampler.swift    # Pure-Swift FlexGEMM nearest/trilinear sparse voxel sampler
@@ -48,8 +47,10 @@ trellis.2-mlx-swift/
 │   │   ├── TextureSLatDiagnostics.swift # Standalone texture SLat sample/decode/export CLI interchange
 │   │   ├── GLBExporter.swift           # Pure-Swift glTF 2.0 GLB export (vertex PBR / baked PNG atlas)
 │   │   └── TRELLIS2Runtime.swift        # Facade: bundle-validating init + wired generate()
-│   └── TRELLIS2CLI/
-│       └── main.swift                   # Help, version, bundle check, diagnostics, --export-glb, --generate
+│   ├── TRELLIS2CLI/
+│   │   └── main.swift                   # Help, version, bundle check, diagnostics, --export-glb, --generate
+│   └── TRELLIS2Provider/
+│       └── TRELLIS2Provider.swift       # MLX3DLoadableProvider adapter (imageToMesh) and geometry conversion
 ├── Tests/
 │   └── TRELLIS2RuntimeTests/
 │       ├── FixtureLoader.swift          # Loads Fixtures/ via #filePath
@@ -72,6 +73,7 @@ trellis.2-mlx-swift/
 │       ├── SparseStructureStageTests.swift # Reduced decoder forward, strict load and pooling
 │       ├── PipelineManifestTests.swift  # Fixture decoding, bundle v1/v2 check, quantization validation
 │       ├── QuantizedFlowTests.swift     # Q4/Q8 load/sample parity, strict rejection, bundle-v2 generate
+│       ├── QuantizedDecoderTests.swift  # Q4/Q8 conv/decode parity, counts, strict rejection, guided decode
 │       └── Fixtures/
 │           ├── sparse-flow-shapes.json  # Original global and first-block parameter shapes
 │           ├── shape-slat-flow-shapes.json # Upstream shape SLat 512/1024 parameter shapes
@@ -83,10 +85,10 @@ trellis.2-mlx-swift/
 │   ├── compare_conditioner.py     # Local DINOv3 token comparison against Transformers
 │   ├── compare_sparse_flow.py      # Optional PyTorch MPS vs MLX step, block and occupancy checks
 │   ├── compare_sparse_decoder.py   # Optional CPU PyTorch vs MLX diagnostic
-│   ├── convert_weights.py          # Checkpoint mapping (8), manifest v1/v2 writing; decoder conversion, flow Q4/Q8
-│   └── test_convert_weights.py     # unittest for the mapping, manifest, quantization vs MLX, conversion
+│   ├── convert_weights.py          # Checkpoint mapping (8), manifest v1/v2 writing; decoder conversion, Q4/Q8
+│   └── test_convert_weights.py     # unittest for the mapping, manifest, BF16/FP16 quantization vs MLX
 └── docs/
-    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D28
+    ├── PLAN.md                     # Milestones M0–M4, upstream facts, decision log D1–D37
     ├── CODING-STANDARDS.md         # Standards: zero scalar MLX indexing, float32, strict loading
     ├── FILE-STRUCTURE.md           # This file
     ├── knowledge-graph.json        # Machine-readable module graph (dependsOn/usedBy)

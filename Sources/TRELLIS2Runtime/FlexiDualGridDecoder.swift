@@ -46,8 +46,11 @@ final class FlexiDualGridDecoder {
     ///
     /// - Throws: ``TRELLIS2Error/invalidConfiguration(reason:)`` if inputs or
     ///   decoded outputs are non-finite or malformed.
-    func decode(coordinates: [SparseCoordinate], features: MLXArray) throws -> DualGridOutput {
-        let decoded = try decoder.decode(coordinates: coordinates, features: features)
+    func decode(
+        coordinates: [SparseCoordinate], features: MLXArray,
+        onStage: ((Int, Int) -> Void)? = nil
+    ) throws -> DualGridOutput {
+        let decoded = try decoder.decode(coordinates: coordinates, features: features, onStage: onStage)
         let raw = decoded.features.asType(.float32)
         guard all(abs(raw) .< Float.infinity).item(Bool.self) else {
             throw TRELLIS2Error.invalidConfiguration(
@@ -95,9 +98,18 @@ final class FlexiDualGridDecoder {
         resolution: Int,
         aabb: DualGridMeshExtractor.AABB = .unitCentered,
         fillHoles: Bool = false,
-        maxHolePerimeter: Float = 3e-2
+        maxHolePerimeter: Float = 3e-2,
+        progress: TRELLIS2ProgressHandler? = nil
     ) throws -> DecodedMesh {
-        let output = try decode(coordinates: coordinates, features: features)
+        TRELLIS2GenerationProgress.emit(
+            progress, phase: "shape-decode", step: 0, totalSteps: decoder.stages.count
+        )
+        let output = try decode(coordinates: coordinates, features: features) { completed, total in
+            TRELLIS2GenerationProgress.emit(
+                progress, phase: "shape-decode", step: completed, totalSteps: total
+            )
+        }
+        TRELLIS2GenerationProgress.emit(progress, phase: "mesh-extraction", step: 0, totalSteps: 1)
         let vertices = output.vertices.asArray(Float.self)
         let intersected = output.intersected.asArray(Bool.self)
         let splitWeights = output.quadLerp.asArray(Float.self)
@@ -112,6 +124,7 @@ final class FlexiDualGridDecoder {
         if fillHoles {
             mesh = try DualGridMeshExtractor.fillHoles(mesh, maxHolePerimeter: maxHolePerimeter)
         }
+        TRELLIS2GenerationProgress.emit(progress, phase: "mesh-extraction", step: 1, totalSteps: 1)
         return DecodedMesh(
             mesh: mesh,
             coordinates: output.coordinates,

@@ -3,6 +3,46 @@ import FLiToRuntime
 import Foundation
 import ImageIO
 
+/// One stage tick emitted during TRELLIS.2 generation.
+///
+/// `phase` is a stable lowercase stage name. Generation emits, in order:
+/// `conditioning`, `sparse-structure`, `sparse-decode`, `shape`,
+/// `cascade-upsample` and `cascade-shape` (cascade pipelines only),
+/// `texture`, `shape-decode`, `mesh-extraction`, and `texture-decode`
+/// (the shape mesh is extracted before texture decoding so its
+/// subdivision masks can guide the texture decoder).
+/// Every phase emits `step` 0 when it starts and `step == totalSteps`
+/// when it completes; steps never decrease within a phase and phases
+/// never repeat, so consumers can map ticks onto a monotonic bar.
+/// Flow phases count Euler steps; decoder phases count U-Net stages;
+/// single-shot phases report `totalSteps == 1`.
+public struct TRELLIS2GenerationProgress: Equatable, Sendable {
+    /// Stable stage name (see type documentation for the ordered list).
+    public var phase: String
+    /// Units completed within `phase`, from 0 through `totalSteps`.
+    public var step: Int
+    /// Total units in `phase`; always at least 1.
+    public var totalSteps: Int
+
+    public init(phase: String, step: Int, totalSteps: Int) {
+        self.phase = phase
+        self.step = step
+        self.totalSteps = totalSteps
+    }
+
+    /// Emits one tick to `handler` when non-nil, clamping `totalSteps` to at least 1.
+    static func emit(
+        _ handler: TRELLIS2ProgressHandler?, phase: String, step: Int, totalSteps: Int
+    ) {
+        handler?(TRELLIS2GenerationProgress(phase: phase, step: step, totalSteps: max(totalSteps, 1)))
+    }
+}
+
+/// Synchronous progress sink for TRELLIS.2 generation. Called on the
+/// generation thread between evaluated stages and sampler steps; keep
+/// handlers cheap and hop to another actor for UI work.
+public typealias TRELLIS2ProgressHandler = @Sendable (TRELLIS2GenerationProgress) -> Void
+
 /// Facade for the TRELLIS.2 MLX runtime.
 ///
 /// Initializing a runtime validates a converted bundle (manifest presence,
@@ -57,16 +97,19 @@ public struct TRELLIS2Runtime: Sendable {
     /// Generates a PBR ``MeshWithVoxel`` from encoded image bytes.
     ///
     /// Decodes the first frame with ImageIO and delegates to
-    /// ``generate(image:removeBackground:)``. For opaque images, supply
+    /// ``generate(image:removeBackground:progress:)``. For opaque images, supply
     /// `removeBackground` returning a same-size transparent cutout.
+    /// `progress` receives ordered ``TRELLIS2GenerationProgress`` stage ticks.
     /// - Throws: ``TRELLIS2Error`` or `CancellationError`.
     public func generate(
         imageData: Data,
-        removeBackground: ((CGImage) throws -> CGImage)? = nil
+        removeBackground: ((CGImage) throws -> CGImage)? = nil,
+        progress: TRELLIS2ProgressHandler? = nil
     ) throws -> MeshWithVoxel {
         try generate(
             imageData: imageData,
             removeBackground: removeBackground,
+            progress: progress,
             visionDimensions: .init(),
             sparseFlowDimensions: .init(),
             sparseDecoderConfig: .init(),
@@ -84,15 +127,20 @@ public struct TRELLIS2Runtime: Sendable {
     ///
     /// Runs the full 8-checkpoint pipeline with call-local `low_vram` scoping.
     /// For opaque images, supply `removeBackground` returning a same-size cutout.
+    /// `progress` receives ordered ``TRELLIS2GenerationProgress`` stage ticks
+    /// synchronously on the generation thread; cancellation is checked between
+    /// stages and sampler steps and surfaces as `CancellationError`.
     /// - Throws: ``TRELLIS2Error/missingCheckpoint(stem:)`` when `conditionerURL`
     ///   is `nil`, or any ``TRELLIS2Error`` / `CancellationError` from the pipeline.
     public func generate(
         image: CGImage,
-        removeBackground: ((CGImage) throws -> CGImage)? = nil
+        removeBackground: ((CGImage) throws -> CGImage)? = nil,
+        progress: TRELLIS2ProgressHandler? = nil
     ) throws -> MeshWithVoxel {
         try generate(
             image: image,
             removeBackground: removeBackground,
+            progress: progress,
             visionDimensions: .init(),
             sparseFlowDimensions: .init(),
             sparseDecoderConfig: .init(),
@@ -109,6 +157,7 @@ public struct TRELLIS2Runtime: Sendable {
     func generate(
         imageData: Data,
         removeBackground: ((CGImage) throws -> CGImage)?,
+        progress: TRELLIS2ProgressHandler? = nil,
         visionDimensions: DINOv3Conditioner.Dimensions,
         sparseFlowDimensions: SparseStructureFlowModel.Dimensions,
         sparseDecoderConfig: SparseStructureDecoderConfiguration,
@@ -127,6 +176,7 @@ public struct TRELLIS2Runtime: Sendable {
         return try generate(
             image: image,
             removeBackground: removeBackground,
+            progress: progress,
             visionDimensions: visionDimensions,
             sparseFlowDimensions: sparseFlowDimensions,
             sparseDecoderConfig: sparseDecoderConfig,
@@ -143,6 +193,7 @@ public struct TRELLIS2Runtime: Sendable {
     func generate(
         image: CGImage,
         removeBackground: ((CGImage) throws -> CGImage)?,
+        progress: TRELLIS2ProgressHandler? = nil,
         visionDimensions: DINOv3Conditioner.Dimensions,
         sparseFlowDimensions: SparseStructureFlowModel.Dimensions,
         sparseDecoderConfig: SparseStructureDecoderConfiguration,
@@ -165,6 +216,7 @@ public struct TRELLIS2Runtime: Sendable {
             fillHoles: true,
             maxHolePerimeter: 3e-2,
             removeBackground: removeBackground,
+            progress: progress,
             visionDimensions: visionDimensions,
             sparseFlowDimensions: sparseFlowDimensions,
             sparseDecoderConfig: sparseDecoderConfig,

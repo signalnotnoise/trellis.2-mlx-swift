@@ -237,19 +237,38 @@ public enum DualGridMeshExtractor {
         }
 
         // Count undirected incidence so mixed-winding interior edges are not flagged as holes.
-        var edgeCount: [EdgeKey: Int] = [:]
-        var edgeDirected: [EdgeKey: (Int32, Int32)] = [:]
-        edgeCount.reserveCapacity(mesh.faces.count * 2)
+        // One probe per edge into a single dictionary keyed by the packed vertex
+        // pair `(min << 32) | max` (indices were validated non-negative above);
+        // the first directed instance is retained, which is the only instance
+        // for the boundary edges (`count == 1`) that later read it.
+        struct EdgeInfo {
+            var count = 0
+            var from: Int32
+            var to: Int32
+        }
+        func packedEdge(_ a: Int32, _ b: Int32) -> Int64 {
+            let lo = a <= b ? a : b
+            let hi = a <= b ? b : a
+            return (Int64(lo) << 32) | Int64(UInt32(bitPattern: hi))
+        }
+        var edges: [Int64: EdgeInfo] = [:]
+        edges.reserveCapacity(mesh.faces.count * 2)
         for face in mesh.faces {
-            let pairs = [(face[0], face[1]), (face[1], face[2]), (face[2], face[0])]
-            for (a, b) in pairs where a != b {
-                let key = EdgeKey(a, b)
-                edgeCount[key, default: 0] += 1
-                edgeDirected[key] = (a, b)
+            if face[0] != face[1] {
+                edges[packedEdge(face[0], face[1]), default: EdgeInfo(from: face[0], to: face[1])].count += 1
+            }
+            if face[1] != face[2] {
+                edges[packedEdge(face[1], face[2]), default: EdgeInfo(from: face[1], to: face[2])].count += 1
+            }
+            if face[2] != face[0] {
+                edges[packedEdge(face[2], face[0]), default: EdgeInfo(from: face[2], to: face[0])].count += 1
             }
         }
 
-        let boundaryEdges = edgeCount.compactMap { key, count in count == 1 ? key : nil }.sorted()
+        // Packed order matches `EdgeKey` lexicographic order for non-negative indices.
+        let boundaryEdges = edges.compactMap { key, info in info.count == 1 ? key : nil }.sorted().map {
+            EdgeKey(Int32(truncatingIfNeeded: $0 >> 32), Int32(truncatingIfNeeded: $0))
+        }
         guard !boundaryEdges.isEmpty else {
             return mesh
         }
@@ -330,10 +349,10 @@ public enum DualGridMeshExtractor {
             for j in 0..<loop.count {
                 let u = loop[j]
                 let v = loop[(j + 1) % loop.count]
-                if let directed = edgeDirected[walkEdges[j]] {
-                    if directed.0 == u && directed.1 == v {
+                if let directed = edges[packedEdge(walkEdges[j].u, walkEdges[j].v)] {
+                    if directed.from == u && directed.to == v {
                         forwardMatches += 1
-                    } else if directed.0 == v && directed.1 == u {
+                    } else if directed.from == v && directed.to == u {
                         reverseMatches += 1
                     }
                 }
